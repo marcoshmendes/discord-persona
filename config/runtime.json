@@ -1,0 +1,42 @@
+{
+  "locale": "pt-BR",
+  "timezone": "America/Recife",
+  "decisionProvider": "llm",
+  "messageHistoryLimit": 30,
+  "summaryHistoryLimit": 50,
+  "spontaneousIntervalMinutes": {
+    "min": 20,
+    "max": 60
+  },
+  "socialReactions": {
+    "enabled": true,
+    "probability": 0.3
+  },
+  "weeklyPoll": {
+    "enabled": true,
+    "checkIntervalMinutes": 180,
+    "dayOfWeek": 1,
+    "hour": 11,
+    "durationHours": 72
+  },
+  "specialChannels": {
+    "introductionChannelId": "883001714393878609"
+  },
+  "spontaneousWeights": {
+    "silence": 0.7,
+    "short_comment": 0.2,
+    "reflection": 0.08,
+    "new_topic": 0.02
+  },
+  "limits": {
+    "samePersonaPerChannelCooldownMinutes": 90,
+    "anyAgentPerChannelCooldownMinutes": 30,
+    "maxSpontaneousPerChannelPerDay": 3,
+    "maxDirectRepliesPerHourPerChannel": 8,
+    "minRecentMessagesForSpontaneous": 3
+  },
+  "admins": {
+    "allowGuildOwner": true,
+    "allowAdministratorPermission": false
+  }
+}

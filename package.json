@@ -1,0 +1,19 @@
+{
+  "name": "discord-persona",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Discord social persona MVP with JSON and JSONL persistence",
+  "main": "src/app.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node src/app.js",
+    "check": "node --check src/app.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "discord.js": "^14.19.3",
+    "dotenv": "^16.4.7"
+  }
+}

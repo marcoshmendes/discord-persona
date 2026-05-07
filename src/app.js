@@ -1,0 +1,194 @@
+const { discord, openRouter } = require("./config/env");
+const logger = require("./utils/logger");
+const { sleep, minutesToMs } = require("./utils/time");
+const { randomBetween } = require("./utils/random");
+const runtimeRepository = require("./repositories/runtimeRepository");
+const channelRepository = require("./repositories/channelRepository");
+const personaRepository = require("./repositories/personaRepository");
+const memoryRepository = require("./repositories/memoryRepository");
+const messageRepository = require("./repositories/messageRepository");
+const eventRepository = require("./repositories/eventRepository");
+const stateRepository = require("./repositories/stateRepository");
+const personaEngine = require("./engine/personaEngine");
+const decisionEngine = require("./engine/decisionEngine");
+const { sendMessage } = require("./discord/publishers/sendMessage");
+const { handleMessageCreate } = require("./discord/listeners/messageCreate");
+const { handleInteractionCreate } = require("./discord/listeners/interactionCreate");
+const { handleMessageReactionAdd } = require("./discord/listeners/messageReactionAdd");
+const { MessageIngestionService } = require("./services/messageIngestionService");
+const { DirectReplyService } = require("./services/directReplyService");
+const { SpontaneousAgentService } = require("./services/spontaneousAgentService");
+const { ReactionService } = require("./services/reactionService");
+const { WeeklyPollService } = require("./services/weeklyPollService");
+const { IntroductionService } = require("./services/introductionService");
+const { createDiscordClient } = require("./discord/client");
+
+function assertDiscordConfig() {
+  if (!discord.token || !discord.clientId || !discord.guildId) {
+    throw new Error("Missing DISCORD_TOKEN, DISCORD_CLIENT_ID or DISCORD_GUILD_ID in .env");
+  }
+}
+
+async function startSpontaneousLoop(client, spontaneousAgentService) {
+  while (true) {
+    const runtimeConfig = await runtimeRepository.getRuntimeConfig();
+    const min = runtimeConfig.spontaneousIntervalMinutes.min;
+    const max = runtimeConfig.spontaneousIntervalMinutes.max;
+    const delayMinutes = randomBetween(min, max);
+
+    logger.info("Next spontaneous cycle scheduled", {
+      delayMinutes
+    });
+
+    await sleep(minutesToMs(delayMinutes));
+
+    try {
+      await spontaneousAgentService.runCycle(client);
+    } catch (error) {
+      logger.error("Spontaneous cycle failed", {
+        error: error.message
+      });
+    }
+  }
+}
+
+async function startWeeklyPollLoop(client, weeklyPollService) {
+  while (true) {
+    const runtimeConfig = await runtimeRepository.getRuntimeConfig();
+    const delayMinutes = runtimeConfig.weeklyPoll?.checkIntervalMinutes || 180;
+
+    logger.info("Next weekly poll check scheduled", {
+      delayMinutes
+    });
+
+    await sleep(minutesToMs(delayMinutes));
+
+    try {
+      await weeklyPollService.runCycle(client);
+    } catch (error) {
+      logger.error("Weekly poll cycle failed", {
+        error: error.message
+      });
+    }
+  }
+}
+
+async function main() {
+  assertDiscordConfig();
+
+  if (!openRouter.apiKey) {
+    logger.warn("OPENROUTER_API_KEY missing. Bot will use local fallback messages.");
+  }
+
+  const messageIngestionService = new MessageIngestionService({
+    messageRepository
+  });
+
+  const directReplyService = new DirectReplyService({
+    personaRepository,
+    memoryRepository,
+    messageRepository,
+    stateRepository,
+    eventRepository,
+    personaEngine,
+    sendMessage,
+    messageIngestionService,
+    logger,
+    models: {
+      generation: openRouter.generationModel
+    }
+  });
+
+  const spontaneousAgentService = new SpontaneousAgentService({
+    channelRepository,
+    runtimeRepository,
+    personaRepository,
+    memoryRepository,
+    messageRepository,
+    eventRepository,
+    stateRepository,
+    decisionEngine,
+    personaEngine,
+    sendMessage,
+    messageIngestionService,
+    logger,
+    models: {
+      generation: openRouter.generationModel
+    }
+  });
+
+  const reactionService = new ReactionService({
+    channelRepository,
+    runtimeRepository,
+    eventRepository,
+    logger
+  });
+
+  const weeklyPollService = new WeeklyPollService({
+    channelRepository,
+    runtimeRepository,
+    personaRepository,
+    memoryRepository,
+    messageRepository,
+    eventRepository,
+    stateRepository,
+    messageIngestionService,
+    logger,
+    models: {
+      generation: openRouter.generationModel
+    }
+  });
+
+  const introductionService = new IntroductionService({
+    runtimeRepository,
+    personaRepository,
+    memoryRepository,
+    eventRepository,
+    messageIngestionService,
+    logger,
+    models: {
+      generation: openRouter.generationModel
+    }
+  });
+
+  const deps = {
+    logger,
+    client: null,
+    runtimeRepository,
+    channelRepository,
+    personaRepository,
+    memoryRepository,
+    messageRepository,
+    eventRepository,
+    stateRepository,
+    decisionEngine,
+    directReplyService,
+    spontaneousAgentService,
+    reactionService,
+    weeklyPollService,
+    introductionService,
+    messageIngestionService
+  };
+
+  const client = createDiscordClient({
+    logger,
+    messageListener: (message) => handleMessageCreate(message, { ...deps, client }),
+    interactionListener: (interaction) => handleInteractionCreate(interaction, deps),
+    reactionListener: (reaction, user) => handleMessageReactionAdd(reaction, user, deps)
+  });
+
+  deps.client = client;
+
+  await client.login(discord.token);
+  await Promise.all([
+    startSpontaneousLoop(client, spontaneousAgentService),
+    startWeeklyPollLoop(client, weeklyPollService)
+  ]);
+}
+
+main().catch((error) => {
+  logger.error("Application failed to start", {
+    error: error.message
+  });
+  process.exit(1);
+});
