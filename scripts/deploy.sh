@@ -9,8 +9,10 @@ echo "[deploy] app_dir=$APP_DIR branch=$BRANCH"
 
 cd "$APP_DIR"
 
+git fetch origin "$BRANCH"
 git checkout "$BRANCH"
-git pull --ff-only origin "$BRANCH"
+git reset --hard "origin/$BRANCH"
+git clean -fd
 npm ci --omit=dev
 
 if pm2 describe "$APP_NAME" >/dev/null 2>&1; then

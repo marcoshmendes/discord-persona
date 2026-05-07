@@ -27,8 +27,10 @@ jobs:
           ssh -i ~/.ssh/id_rsa marcos@77.42.77.229 '
             set -e
             cd /home/marcos/discord-persona
+            git fetch origin main
             git checkout main
-            git pull --ff-only origin main
+            git reset --hard origin/main
+            git clean -fd
             npm ci --omit=dev
             if pm2 describe discord-persona >/dev/null 2>&1; then
               pm2 restart discord-persona --update-env
