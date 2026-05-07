@@ -1,0 +1,39 @@
+name: Deploy
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup SSH key
+        shell: bash
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' '${{ secrets.HETZNER_SSH_PRIVATE_KEY }}' > ~/.ssh/id_rsa
+          chmod 600 ~/.ssh/id_rsa
+          ssh-keyscan -H 77.42.77.229 >> ~/.ssh/known_hosts
+
+      - name: Deploy on server
+        shell: bash
+        run: |
+          ssh -i ~/.ssh/id_rsa marcos@77.42.77.229 '
+            set -e
+            cd /home/marcos/discord-persona
+            git checkout main
+            git pull --ff-only origin main
+            npm ci --omit=dev
+            if pm2 describe discord-persona >/dev/null 2>&1; then
+              pm2 restart discord-persona --update-env
+            else
+              pm2 start ecosystem.config.cjs
+            fi
+            pm2 save
+          '

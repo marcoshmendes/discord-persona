@@ -58,6 +58,25 @@ npm install
 npm start
 ```
 
+## Deploy
+
+Produção alvo:
+- servidor Hetzner
+- pasta isolada em `/home/marcos/discord-persona`
+- processo gerenciado por `pm2`
+
+Arquivos relevantes:
+- [ecosystem.config.cjs](/Users/marcoshmendes/Documents/software/discord-persona/ecosystem.config.cjs)
+- [scripts/deploy.sh](/Users/marcoshmendes/Documents/software/discord-persona/scripts/deploy.sh)
+- [.github/workflows/deploy.yml](/Users/marcoshmendes/Documents/software/discord-persona/.github/workflows/deploy.yml)
+
+Fluxo:
+1. push em `main`
+2. GitHub Actions conecta via SSH no servidor
+3. servidor roda `git pull --ff-only`
+4. servidor roda `npm ci --omit=dev`
+5. servidor reinicia `discord-persona` via `pm2`
+
 ## Canais
 
 `config/channels.json` controla:
