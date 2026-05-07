@@ -2,7 +2,18 @@
   "channels": [
     {
       "channelId": "1502011965084799027",
-      "label": "tech-lab",
+      "label": "test-bot",
+      "allowObservation": true,
+      "allowMentions": true,
+      "allowSpontaneous": true,
+      "allowReactions": true,
+      "allowWeeklyPoll": true,
+      "cooldownMinutes": 90,
+      "maxSpontaneousPerDay": 3
+    },
+    {
+      "channelId": "1476635242667315402",
+      "label": "ia",
       "allowObservation": true,
       "allowMentions": true,
       "allowSpontaneous": true,

@@ -103,14 +103,14 @@ async function llmDecision({ persona, topic, activityLevel, recentContext, summa
     triggerType
   });
 
-  const raw = await createChatCompletion({
+  const result = await createChatCompletionWithFallback({
     primaryModel: openRouter.decisionModel,
     temperature: 0.2,
     responseFormat: { type: "json_object" },
     messages: [{ role: "user", content: prompt }]
   });
 
-  return parseJsonSafely(raw.content);
+  return parseJsonSafely(result.content);
 }
 
 async function runDecisionEngine(input) {
