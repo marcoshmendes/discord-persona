@@ -24,6 +24,9 @@ const commandBuilders = [
     .setName("agent-intro")
     .setDescription("Publica apresentação da persona ativa no canal de introductions"),
   new SlashCommandBuilder()
+    .setName("agent-news")
+    .setDescription("Busca e publica manualmente uma notícia relevante de IA no canal atual"),
+  new SlashCommandBuilder()
     .setName("agent-silence")
     .setDescription("Silencia uma persona por minutos")
     .addStringOption((option) =>

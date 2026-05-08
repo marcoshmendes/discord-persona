@@ -1,4 +1,10 @@
 function buildDecisionPrompt({ persona, topic, activityLevel, recentContext, summary, triggerType }) {
+  const allowedModes = triggerType === "spontaneous"
+    ? "short_comment, reflection, silence"
+    : triggerType === "ambient_question"
+      ? "direct_reply, silence"
+    : "direct_reply, short_comment, reflection, silence";
+
   return `You are the decision engine for a Discord social AI agent.
 
 Return only valid JSON with keys: shouldSpeak, mode, confidence, reason.
@@ -24,14 +30,20 @@ Rules:
 - Prefer silence when uncertain.
 - Avoid generic comments.
 - Avoid repeating ideas.
-- Use mode as one of: direct_reply, short_comment, reflection, new_topic, silence.`;
+- For spontaneous comments, speak only when recent context contains a concrete question, disagreement, trade-off, launch, bug, tool, link or claim worth advancing.
+- For spontaneous comments, do not invent a detached topic and do not produce vague philosophy or moral lessons.
+- For ambient questions, reply only if the latest question is concrete and you can add something useful without hijacking the conversation.
+- For ambient questions, prefer silence if the answer would be generic, obvious, repetitive or intrusive.
+- If there is no strong anchor in recent context, choose silence.
+- Use mode as one of: ${allowedModes}.`;
 }
 
 function buildGenerationMessages({ personaContext, recentContext, userMessage, decisionMode, topic, summary }) {
   const memoryBlock = [
     ...personaContext.memories.serverProfile,
     ...personaContext.memories.personaNotes,
-    ...personaContext.memories.channelNotes
+    ...personaContext.memories.channelNotes,
+    ...personaContext.memories.participantNotes
   ].join("\n");
 
   return [
@@ -48,7 +60,11 @@ function buildGenerationMessages({ personaContext, recentContext, userMessage, d
         `Relevant memories:\n${memoryBlock || "none"}`,
         `Recent channel context:\n${recentContext || "none"}`,
         `User message, if any:\n${userMessage || "none"}`,
-        "Write one Discord message. Keep it natural, concise, useful, in Brazilian Portuguese unless context is clearly English. Never claim to be the real person."
+        "Write one Discord message. Keep it natural, concise, useful, in Brazilian Portuguese unless context is clearly English. Never claim to be the real person.",
+        "If this is a spontaneous message, anchor it to something concrete from the recent channel context.",
+        "Do not sound like a lecture, sermon, vague deep thought or abstract life lesson.",
+        "Do not introduce a random topic out of nowhere.",
+        "Prefer a short observation, question or opinion that clearly fits what people were already discussing."
       ].join("\n\n")
     }
   ];

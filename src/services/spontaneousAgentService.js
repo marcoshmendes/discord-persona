@@ -126,7 +126,12 @@ class SpontaneousAgentService {
     }
 
     const memories = await this.memoryRepository.getMemories();
-    const personaContext = this.personaEngine.buildPersonaContext(persona, memories, channelConfig.channelId);
+    const personaContext = this.personaEngine.buildPersonaContext(
+      persona,
+      memories,
+      channelConfig.channelId,
+      recentMessages
+    );
 
     let content;
 

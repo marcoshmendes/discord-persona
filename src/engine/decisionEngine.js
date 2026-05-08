@@ -16,6 +16,29 @@ function getWeights(persona, runtimeConfig) {
   return persona.weights || runtimeConfig.spontaneousWeights || {};
 }
 
+function allowedModesForTrigger(triggerType) {
+  if (triggerType === "spontaneous") {
+    return new Set(["short_comment", "reflection", "silence"]);
+  }
+
+  if (triggerType === "ambient_question") {
+    return new Set(["direct_reply", "silence"]);
+  }
+
+  return new Set(["direct_reply", "short_comment", "reflection", "silence"]);
+}
+
+function normalizeDecision(triggerType, decision) {
+  const allowedModes = allowedModesForTrigger(triggerType);
+  const mode = allowedModes.has(decision.mode) ? decision.mode : "silence";
+
+  return {
+    ...decision,
+    mode,
+    shouldSpeak: mode !== "silence" && Boolean(decision.shouldSpeak)
+  };
+}
+
 function checkDeterministicGuards({ persona, channelConfig, runtimeConfig, state, channelId, recentMessages, triggerType }) {
   if (!persona?.enabled) {
     return { blocked: true, reason: "persona_disabled", mode: "silence" };
@@ -37,6 +60,10 @@ function checkDeterministicGuards({ persona, channelConfig, runtimeConfig, state
 
   if (triggerType === "spontaneous" && !channelConfig.allowSpontaneous) {
     return { blocked: true, reason: "spontaneous_disabled", mode: "silence" };
+  }
+
+  if (triggerType === "ambient_question" && !runtimeConfig.ambientReplies?.enabled) {
+    return { blocked: true, reason: "ambient_replies_disabled", mode: "silence" };
   }
 
   if (triggerType === "spontaneous") {
@@ -64,15 +91,52 @@ function checkDeterministicGuards({ persona, channelConfig, runtimeConfig, state
     }
   }
 
+  if (triggerType === "ambient_question") {
+    if (recentMessages.length < (runtimeConfig.limits.minRecentMessagesForAmbientReply || 5)) {
+      return { blocked: true, reason: "not_enough_recent_messages", mode: "silence" };
+    }
+
+    const agentState = personaState?.channels?.[channelId];
+    const channelState = state.channels?.[channelId];
+    const samePersonaCooldown = runtimeConfig.limits.samePersonaAmbientReplyCooldownMinutes || 240;
+    const anyAgentCooldown = runtimeConfig.limits.anyAgentPerChannelCooldownMinutes || 30;
+    const dailyLimit = runtimeConfig.limits.maxAmbientRepliesPerChannelPerDay || 1;
+    const todayCount = channelState?.ambientReplyCountsByDate?.[dateKey()] || 0;
+
+    if (minutesSince(agentState?.lastAmbientReplyAt) < samePersonaCooldown) {
+      return { blocked: true, reason: "ambient_reply_cooldown", mode: "silence" };
+    }
+
+    if (minutesSince(channelState?.lastAnyAgentMessageAt) < anyAgentCooldown) {
+      return { blocked: true, reason: "channel_agent_cooldown", mode: "silence" };
+    }
+
+    if (todayCount >= dailyLimit) {
+      return { blocked: true, reason: "ambient_reply_daily_limit", mode: "silence" };
+    }
+  }
+
   return { blocked: false };
 }
 
-function heuristicDecision({ persona, runtimeConfig, activityLevel }) {
+function heuristicDecision({ persona, runtimeConfig, activityLevel, triggerType }) {
+  if (triggerType === "ambient_question") {
+    const probability = runtimeConfig.ambientReplies?.probability ?? 0.12;
+    const shouldSpeak = Math.random() < probability;
+
+    return {
+      shouldSpeak,
+      mode: shouldSpeak ? "direct_reply" : "silence",
+      confidence: shouldSpeak ? 0.58 : 0.72,
+      reason: "heuristic_ambient_question"
+    };
+  }
+
   const weights = { ...getWeights(persona, runtimeConfig) };
+  weights.new_topic = 0;
 
   if (activityLevel === "high") {
     weights.silence = Math.max(weights.silence || 0, 0.85);
-    weights.new_topic = 0;
   }
 
   if (activityLevel === "low") {
@@ -140,12 +204,12 @@ async function runDecisionEngine(input) {
       const llm = await llmDecision(input);
 
       if (llm && typeof llm.shouldSpeak === "boolean" && llm.mode) {
-        return {
+        return normalizeDecision(input.triggerType, {
           shouldSpeak: llm.shouldSpeak,
           mode: llm.mode,
           confidence: llm.confidence || 0.6,
           reason: llm.reason || "llm_decision"
-        };
+        });
       }
     } catch (error) {
       return {
@@ -156,7 +220,7 @@ async function runDecisionEngine(input) {
     }
   }
 
-  return heuristicDecision(input);
+  return normalizeDecision(input.triggerType, heuristicDecision(input));
 }
 
 module.exports = {

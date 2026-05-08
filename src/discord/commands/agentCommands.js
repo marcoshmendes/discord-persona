@@ -155,6 +155,31 @@ async function handleAgentCommand(interaction, deps) {
     await deps.introductionService.publishIntroduction(interaction.client, {
       personaKey
     });
+    return;
+  }
+
+  if (commandName === "agent-news") {
+    await interaction.reply({
+      content: "Buscando uma notícia relevante de IA para este canal.",
+      ephemeral: true
+    });
+
+    const published = await deps.aiNewsService.publishManualNews(interaction.client, {
+      channelId: interaction.channelId
+    });
+
+    if (!published) {
+      await interaction.followUp({
+        content: "Nenhuma notícia forte o suficiente apareceu agora.",
+        ephemeral: true
+      });
+      return;
+    }
+
+    await interaction.followUp({
+      content: "Notícia publicada neste canal.",
+      ephemeral: true
+    });
   }
 }
 

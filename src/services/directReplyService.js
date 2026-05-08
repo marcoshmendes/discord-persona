@@ -34,10 +34,35 @@ class DirectReplyService {
     this.models = models;
   }
 
-  async handleMention({ message, persona, decision }) {
+  async publishReply(message, content) {
+    try {
+      return await message.reply({
+        content,
+        allowedMentions: {
+          repliedUser: false
+        }
+      });
+    } catch (error) {
+      return this.sendMessage(message.channel, content);
+    }
+  }
+
+  async handleMention({
+    message,
+    persona,
+    decision,
+    modeOverride = null,
+    triggerType = "direct_mention",
+    promptTopic = "direct_mention"
+  }) {
     const recentMessages = await this.messageRepository.listRecentMessagesByChannel(message.channelId, 30);
     const memories = await this.memoryRepository.getMemories();
-    const personaContext = this.personaEngine.buildPersonaContext(persona, memories, message.channelId);
+    const personaContext = this.personaEngine.buildPersonaContext(
+      persona,
+      memories,
+      message.channelId,
+      recentMessages
+    );
     const recentContext = recentMessages
       .map((entry) => `${entry.authorName || entry.agentKey}: ${entry.content}`)
       .join("\n");
@@ -49,8 +74,8 @@ class DirectReplyService {
         personaContext,
         recentContext,
         userMessage: message.content,
-        decisionMode: decision.mode,
-        topic: "direct_mention",
+        decisionMode: modeOverride || decision.mode,
+        topic: promptTopic,
         summary: ""
       });
 
@@ -67,24 +92,25 @@ class DirectReplyService {
       });
     }
 
-    const published = await this.sendMessage(message.channel, content.trim());
+    const mode = modeOverride || decision.mode;
+    const published = await this.publishReply(message, content.trim());
     await this.messageIngestionService.ingestAgentMessage({
       discordMessage: published,
       agentKey: persona.key,
       replyToMessageId: message.id,
-      mode: decision.mode
+      mode
     });
     await this.stateRepository.recordPublishedMessage({
       agentKey: persona.key,
       channelId: message.channelId,
-      mode: decision.mode
+      mode
     });
     await this.eventRepository.saveEvent({
       type: "agent_reply_published",
-      triggerType: "direct_mention",
+      triggerType,
       agentKey: persona.key,
       channelId: message.channelId,
-      mode: decision.mode,
+      mode,
       confidence: decision.confidence,
       reason: decision.reason,
       published: true

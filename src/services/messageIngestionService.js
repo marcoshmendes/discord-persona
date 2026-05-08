@@ -1,10 +1,11 @@
 class MessageIngestionService {
-  constructor({ messageRepository }) {
+  constructor({ messageRepository, memoryRepository }) {
     this.messageRepository = messageRepository;
+    this.memoryRepository = memoryRepository;
   }
 
   async ingestDiscordMessage(message, mentionedAgentKeys) {
-    return this.messageRepository.saveMessage({
+    const saved = await this.messageRepository.saveMessage({
       discordMessageId: message.id,
       channelId: message.channelId,
       channelName: message.channel?.name || null,
@@ -15,6 +16,19 @@ class MessageIngestionService {
       mentionedAgentKeys,
       createdAt: message.createdAt.toISOString()
     });
+
+    if (this.memoryRepository?.updateParticipantProfile) {
+      await this.memoryRepository.updateParticipantProfile({
+        authorId: message.author.id,
+        authorName: message.author.username,
+        channelId: message.channelId,
+        content: message.content,
+        createdAt: message.createdAt.toISOString(),
+        mentionedAgentKeys
+      });
+    }
+
+    return saved;
   }
 
   async ingestAgentMessage({ discordMessage, agentKey, replyToMessageId, mode }) {

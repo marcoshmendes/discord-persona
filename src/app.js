@@ -21,6 +21,7 @@ const { SpontaneousAgentService } = require("./services/spontaneousAgentService"
 const { ReactionService } = require("./services/reactionService");
 const { WeeklyPollService } = require("./services/weeklyPollService");
 const { IntroductionService } = require("./services/introductionService");
+const { AiNewsService } = require("./services/aiNewsService");
 const { createDiscordClient } = require("./discord/client");
 
 function assertDiscordConfig() {
@@ -73,6 +74,27 @@ async function startWeeklyPollLoop(client, weeklyPollService) {
   }
 }
 
+async function startAiNewsLoop(client, aiNewsService) {
+  while (true) {
+    const runtimeConfig = await runtimeRepository.getRuntimeConfig();
+    const delayMinutes = runtimeConfig.aiNews?.checkIntervalMinutes || 360;
+
+    logger.info("Next AI news check scheduled", {
+      delayMinutes
+    });
+
+    await sleep(minutesToMs(delayMinutes));
+
+    try {
+      await aiNewsService.runCycle(client);
+    } catch (error) {
+      logger.error("AI news cycle failed", {
+        error: error.message
+      });
+    }
+  }
+}
+
 async function main() {
   assertDiscordConfig();
 
@@ -81,7 +103,8 @@ async function main() {
   }
 
   const messageIngestionService = new MessageIngestionService({
-    messageRepository
+    messageRepository,
+    memoryRepository
   });
 
   const directReplyService = new DirectReplyService({
@@ -151,6 +174,23 @@ async function main() {
     }
   });
 
+  const aiNewsService = new AiNewsService({
+    channelRepository,
+    runtimeRepository,
+    personaRepository,
+    memoryRepository,
+    messageRepository,
+    eventRepository,
+    stateRepository,
+    personaEngine,
+    sendMessage,
+    messageIngestionService,
+    logger,
+    models: {
+      generation: openRouter.generationModel
+    }
+  });
+
   const deps = {
     logger,
     client: null,
@@ -167,6 +207,7 @@ async function main() {
     reactionService,
     weeklyPollService,
     introductionService,
+    aiNewsService,
     messageIngestionService
   };
 
@@ -182,7 +223,8 @@ async function main() {
   await client.login(discord.token);
   await Promise.all([
     startSpontaneousLoop(client, spontaneousAgentService),
-    startWeeklyPollLoop(client, weeklyPollService)
+    startWeeklyPollLoop(client, weeklyPollService),
+    startAiNewsLoop(client, aiNewsService)
   ]);
 }
 

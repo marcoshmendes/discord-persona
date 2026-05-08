@@ -8,7 +8,11 @@ async function getState() {
     agents: {},
     global: {
       lastSpontaneousCycleAt: null,
-      lastWeeklyPollCheckAt: null
+      lastWeeklyPollCheckAt: null,
+      lastAiNewsCheckAt: null,
+      lastAiNewsPublishedAt: null,
+      aiNewsPostsByDate: {},
+      postedAiNewsUrls: []
     }
   });
 }
@@ -29,12 +33,15 @@ function ensureAgentChannelState(state, agentKey, channelId) {
   state.agents[agentKey].channels[channelId] ||= {
     lastSpokeAt: null,
     lastDirectReplyAt: null,
-    lastSpontaneousAt: null
+    lastSpontaneousAt: null,
+    lastAmbientReplyAt: null
   };
 
   state.channels[channelId] ||= {
     lastAnyAgentMessageAt: null,
     spontaneousCountsByDate: {},
+    ambientReplyCountsByDate: {},
+    aiNewsCountsByDate: {},
     lastWeeklyPollAt: null,
     lastWeeklyPollWeekKey: null
   };
@@ -56,6 +63,13 @@ async function recordPublishedMessage({ agentKey, channelId, mode }) {
 
     if (mode === "direct_reply") {
       agentChannel.lastDirectReplyAt = now;
+    } else if (mode === "ambient_reply") {
+      agentChannel.lastAmbientReplyAt = now;
+      channel.ambientReplyCountsByDate[today] ||= 0;
+      channel.ambientReplyCountsByDate[today] += 1;
+    } else if (mode === "ai_news") {
+      channel.aiNewsCountsByDate[today] ||= 0;
+      channel.aiNewsCountsByDate[today] += 1;
     } else if (mode === "weekly_poll") {
       agentChannel.lastSpontaneousAt = now;
     } else {
@@ -82,6 +96,15 @@ async function setLastWeeklyPollCheck() {
   });
 }
 
+async function setLastAiNewsCheck() {
+  return updateState((state) => {
+    state.global.lastAiNewsCheckAt = isoNow();
+    state.global.aiNewsPostsByDate ||= {};
+    state.global.postedAiNewsUrls ||= [];
+    return state;
+  });
+}
+
 async function recordWeeklyPollPublished({ agentKey, channelId }) {
   return updateState((state) => {
     const now = isoNow();
@@ -97,6 +120,29 @@ async function recordWeeklyPollPublished({ agentKey, channelId }) {
   });
 }
 
+async function recordAiNewsPublished({ agentKey, channelId, sourceUrl }) {
+  return updateState((state) => {
+    const now = isoNow();
+    const today = dateKey();
+    const { agentChannel, channel } = ensureAgentChannelState(state, agentKey, channelId);
+
+    state.global.aiNewsPostsByDate ||= {};
+    state.global.postedAiNewsUrls ||= [];
+    state.global.aiNewsPostsByDate[today] ||= 0;
+    state.global.aiNewsPostsByDate[today] += 1;
+    state.global.lastAiNewsPublishedAt = now;
+    state.global.postedAiNewsUrls = [...state.global.postedAiNewsUrls, sourceUrl]
+      .filter(Boolean)
+      .slice(-200);
+
+    agentChannel.lastSpokeAt = now;
+    channel.lastAnyAgentMessageAt = now;
+    channel.aiNewsCountsByDate[today] ||= 0;
+
+    return state;
+  });
+}
+
 module.exports = {
   getState,
   saveState,
@@ -104,5 +150,7 @@ module.exports = {
   recordPublishedMessage,
   setLastSpontaneousCycle,
   setLastWeeklyPollCheck,
-  recordWeeklyPollPublished
+  setLastAiNewsCheck,
+  recordWeeklyPollPublished,
+  recordAiNewsPublished
 };

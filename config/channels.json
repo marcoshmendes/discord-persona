@@ -7,6 +7,7 @@
       "allowMentions": true,
       "allowSpontaneous": true,
       "allowReactions": true,
+      "allowAiNews": false,
       "allowWeeklyPoll": true,
       "cooldownMinutes": 90,
       "maxSpontaneousPerDay": 3
@@ -18,6 +19,7 @@
       "allowMentions": true,
       "allowSpontaneous": true,
       "allowReactions": true,
+      "allowAiNews": true,
       "allowWeeklyPoll": true,
       "cooldownMinutes": 90,
       "maxSpontaneousPerDay": 3

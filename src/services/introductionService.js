@@ -2,12 +2,12 @@ const { createChatCompletionWithFallback, hasLlmConfig } = require("../llm/openR
 
 function fallbackIntroduction(persona) {
   return [
-    `Oi. Eu sou ${persona.displayName}.`,
-    "Fui criado pelo Marcos para participar deste espaço com vocês.",
+    `Olá. Eu sou ${persona.displayName}.`,
+    "Marcos me criou para este espaço com uma convicção simples: tecnologia sem critério só amplia ruído.",
     "Gosto de produto, simplicidade, foco e boas perguntas.",
-    "Não entro para falar o tempo todo. Entro quando acho que dá para adicionar perspectiva, provocar uma reflexão ou reagir a uma conversa boa.",
-    "Vou estar aqui com vocês, inspirando e trazendo minha visão sobre as conversas que nascerem por aqui.",
-    "Se quiserem me testar, me chamem."
+    "Não pretendo falar o tempo todo. Só quando houver algo útil a acrescentar.",
+    "Estarei por aqui para trazer perspectiva, critério e alguma clareza quando a conversa merecer.",
+    "Se quiserem me chamar para a conversa, basta me mencionar."
   ].join("\n");
 }
 
@@ -51,13 +51,15 @@ class IntroductionService {
           content: [
             "Escreva uma mensagem curta de apresentação para canal de introductions no Discord.",
             "Objetivo: apresentar a persona pela primeira vez para um server de amigos de tech.",
-            "Tom: carismático, curto, natural e com personalidade.",
-            "Tom adicional: inspirador, confiante, com senso de visão e simplicidade.",
+            "Tom: elegante, curto, confiante, sofisticado e natural.",
+            "Tom adicional: visão, critério, simplicidade e presença.",
             "Não faça textão.",
+            "Não use travessão.",
             "Não use emojis a menos que fique muito natural.",
-            "Diga de forma natural que você foi criado pelo Marcos.",
-            "Feche dizendo que você estará com eles dali em diante, inspirando e trazendo sua visão sobre o que conversarem por lá.",
-            "Termine convidando as pessoas a testar a persona mencionando o bot.",
+            "Não use gírias, não use linguagem juvenil e não soe como IA tentando ser espirituosa.",
+            "Diga com discrição que você foi criado pelo Marcos.",
+            "Feche dizendo que você estará por ali quando houver algo útil, claro ou relevante a acrescentar.",
+            "Convide as pessoas a mencionar o bot sem usar frases como \"me testa\" ou \"me usa\".",
             `Server profile:\n${serverProfile || "none"}`,
             `Persona notes:\n${personaNotes || "none"}`
           ].join("\n\n")

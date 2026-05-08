@@ -1,3 +1,11 @@
+const { buildRecentContext, detectActivityLevel, detectDominantTopic } = require("../../engine/contextAnalyzer");
+
+function looksLikeAmbientQuestion(content) {
+  const normalized = String(content || "").trim().toLowerCase();
+  return normalized.includes("?")
+    || /^(como|qual|quais|por que|porque|vale|compensa|tem|algu[eé]m|d[aá] pra)\b/.test(normalized);
+}
+
 async function handleMessageCreate(message, deps) {
   if (!message.inGuild() || message.author.bot) {
     return;
@@ -20,6 +28,63 @@ async function handleMessageCreate(message, deps) {
   await deps.messageIngestionService.ingestDiscordMessage(message, mentionedAgentKeys);
 
   if (mentionedAgentKeys.length === 0) {
+    await deps.reactionService.maybeReactToMessage(message);
+    if (!looksLikeAmbientQuestion(message.content)) {
+      return;
+    }
+
+    const enabledPersonas = personas.filter((persona) => persona.enabled);
+    const persona = enabledPersonas[0];
+
+    if (!persona) {
+      return;
+    }
+
+    const channelConfig = await deps.channelRepository.getChannelById(message.channelId);
+    const runtimeConfig = await deps.runtimeRepository.getRuntimeConfig();
+    const state = await deps.stateRepository.getState();
+    const recentMessages = await deps.messageRepository.listRecentMessagesByChannel(
+      message.channelId,
+      runtimeConfig.messageHistoryLimit
+    );
+    const decision = await deps.decisionEngine.runDecisionEngine({
+      persona,
+      channelConfig,
+      runtimeConfig,
+      state,
+      channelId: message.channelId,
+      recentMessages,
+      triggerType: "ambient_question",
+      topic: detectDominantTopic(recentMessages),
+      activityLevel: detectActivityLevel(recentMessages),
+      recentContext: buildRecentContext(recentMessages),
+      summary: ""
+    });
+
+    await deps.eventRepository.saveEvent({
+      type: "ambient_question_decision",
+      triggerType: "ambient_question",
+      agentKey: persona.key,
+      channelId: message.channelId,
+      mode: decision.mode,
+      confidence: decision.confidence,
+      reason: decision.reason,
+      blockedByRule: decision.blockedByRule || null,
+      published: false
+    });
+
+    if (!decision.shouldSpeak) {
+      return;
+    }
+
+    await deps.directReplyService.handleMention({
+      message,
+      persona,
+      decision,
+      modeOverride: "ambient_reply",
+      triggerType: "ambient_question",
+      promptTopic: "ambient_question"
+    });
     return;
   }
 

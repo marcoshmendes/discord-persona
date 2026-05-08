@@ -10,7 +10,23 @@
   },
   "socialReactions": {
     "enabled": true,
-    "probability": 0.3
+    "probability": 0.3,
+    "messageProbability": 0.18,
+    "reactionProbability": 0.25
+  },
+  "ambientReplies": {
+    "enabled": true,
+    "probability": 0.12
+  },
+  "aiNews": {
+    "enabled": true,
+    "checkIntervalMinutes": 360,
+    "maxPostsPerDay": 1,
+    "maxAgeHours": 48,
+    "maxCandidatesPerSource": 5,
+    "selectionCandidateLimit": 6,
+    "minimumScore": 85,
+    "hackerNewsScanLimit": 30
   },
   "weeklyPoll": {
     "enabled": true,
@@ -30,10 +46,13 @@
   },
   "limits": {
     "samePersonaPerChannelCooldownMinutes": 90,
+    "samePersonaAmbientReplyCooldownMinutes": 240,
     "anyAgentPerChannelCooldownMinutes": 30,
     "maxSpontaneousPerChannelPerDay": 3,
+    "maxAmbientRepliesPerChannelPerDay": 1,
     "maxDirectRepliesPerHourPerChannel": 8,
-    "minRecentMessagesForSpontaneous": 3
+    "minRecentMessagesForSpontaneous": 3,
+    "minRecentMessagesForAmbientReply": 5
   },
   "admins": {
     "allowGuildOwner": true,
