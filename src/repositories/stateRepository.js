@@ -36,6 +36,10 @@ function ensureAgentChannelState(state, agentKey, channelId) {
     lastSpontaneousAt: null,
     lastAmbientReplyAt: null
   };
+  state.agents[agentKey].channels[channelId].lastSpokeAt ||= null;
+  state.agents[agentKey].channels[channelId].lastDirectReplyAt ||= null;
+  state.agents[agentKey].channels[channelId].lastSpontaneousAt ||= null;
+  state.agents[agentKey].channels[channelId].lastAmbientReplyAt ||= null;
 
   state.channels[channelId] ||= {
     lastAnyAgentMessageAt: null,
@@ -45,6 +49,12 @@ function ensureAgentChannelState(state, agentKey, channelId) {
     lastWeeklyPollAt: null,
     lastWeeklyPollWeekKey: null
   };
+  state.channels[channelId].lastAnyAgentMessageAt ||= null;
+  state.channels[channelId].spontaneousCountsByDate ||= {};
+  state.channels[channelId].ambientReplyCountsByDate ||= {};
+  state.channels[channelId].aiNewsCountsByDate ||= {};
+  state.channels[channelId].lastWeeklyPollAt ||= null;
+  state.channels[channelId].lastWeeklyPollWeekKey ||= null;
 
   return {
     agentChannel: state.agents[agentKey].channels[channelId],
