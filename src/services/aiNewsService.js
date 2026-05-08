@@ -384,8 +384,15 @@ function filterRelevantCandidates(candidates, runtimeConfig, state) {
 function fallbackComment(candidate) {
   return [
     `${candidate.sourceName} publicou algo que merece atenção: ${candidate.title}`,
-    "Ponto menos óbvio aqui não é a manchete, é o efeito no workflow e na régua de expectativa do mercado.",
     `Fonte: ${candidate.sourceUrl}`
+  ].join("\n\n");
+}
+
+function fallbackOpinionReply(candidate) {
+  return [
+    "Parte interessante aqui não é só a novidade.",
+    "É o que ela muda na expectativa de produto, workflow e competição entre labs.",
+    "Isso muda uso real, ou só melhora manchete?"
   ].join("\n\n");
 }
 
@@ -501,7 +508,7 @@ class AiNewsService {
     return topCandidates.find((candidate) => candidate.sourceUrl === parsed.selectedUrl) || null;
   }
 
-  async buildMessage({ candidate, persona, channelId, runtimeConfig }) {
+  async buildNewsPost({ candidate, persona, channelId, runtimeConfig }) {
     if (!hasLlmConfig()) {
       return fallbackComment(candidate);
     }
@@ -531,13 +538,12 @@ class AiNewsService {
           role: "user",
           content: [
             "Escreva uma mensagem curta para Discord sobre uma novidade importante de IA.",
-            "Objetivo: informar sem poluir, com uma observação própria e útil.",
+            "Objetivo: informar sem poluir.",
             "Regras:",
-            "- No máximo 3 blocos curtos.",
+            "- No máximo 2 blocos curtos.",
             "- Não use travessão.",
-            "- Não faça sermão.",
-            "- Não soe como resumo genérico de newsletter.",
-            "- Traga um ângulo de produto, mercado, workflow, distribuição ou competição.",
+            "- Seja factual e claro.",
+            "- Não coloque sua opinião principal aqui.",
             "- Termine com a linha exata: Fonte: URL",
             "- Use a URL fornecida.",
             "",
@@ -556,6 +562,110 @@ class AiNewsService {
 
     const content = result.content.trim();
     return content.includes("Fonte:") ? content : `${content}\n\nFonte: ${candidate.sourceUrl}`;
+  }
+
+  async buildOpinionReply({ candidate, persona, channelId, runtimeConfig }) {
+    if (!hasLlmConfig()) {
+      return fallbackOpinionReply(candidate);
+    }
+
+    const memories = await this.memoryRepository.getMemories();
+    const recentMessages = await this.messageRepository.listRecentMessagesByChannel(
+      channelId,
+      runtimeConfig.messageHistoryLimit
+    );
+    const personaContext = this.personaEngine.buildPersonaContext(persona, memories, channelId, recentMessages);
+    const memoryBlock = [
+      ...personaContext.memories.serverProfile,
+      ...personaContext.memories.personaNotes,
+      ...personaContext.memories.channelNotes,
+      ...personaContext.memories.participantNotes
+    ].join("\n");
+
+    const result = await createChatCompletionWithFallback({
+      primaryModel: this.models.generation,
+      temperature: 0.75,
+      messages: [
+        {
+          role: "system",
+          content: persona.systemPrompt
+        },
+        {
+          role: "user",
+          content: [
+            "Escreva uma resposta do Steve para a própria postagem de notícia no Discord.",
+            "Objetivo: dar a visão pessoal dele e instigar conversa.",
+            "Regras:",
+            "- No máximo 2 blocos curtos.",
+            "- Não use travessão.",
+            "- Não repita a manchete.",
+            "- Não faça resumo da notícia.",
+            "- Traga uma leitura própria de produto, mercado, workflow, distribuição ou competição.",
+            "- Termine com uma pergunta curta que convide o grupo a reagir.",
+            "- Soe como uma continuação natural da postagem anterior.",
+            "",
+            `Notícia: ${candidate.title}`,
+            `Resumo: ${candidate.summary || "sem resumo"}`,
+            `Fonte: ${candidate.sourceName}`,
+            `URL: ${candidate.sourceUrl}`,
+            "",
+            `Memórias relevantes:\n${memoryBlock || "nenhuma"}`,
+            "",
+            `Contexto recente do canal:\n${buildRecentContext(recentMessages) || "nenhum"}`
+          ].join("\n")
+        }
+      ]
+    });
+
+    return result.content.trim();
+  }
+
+  async publishOpinionReply({ publishedNewsMessage, content, persona }) {
+    try {
+      const reply = await publishedNewsMessage.reply({
+        content,
+        allowedMentions: {
+          repliedUser: false
+        }
+      });
+
+      await this.messageIngestionService.ingestAgentMessage({
+        discordMessage: reply,
+        agentKey: persona.key,
+        replyToMessageId: publishedNewsMessage.id,
+        mode: "ai_news_reply"
+      });
+      await this.stateRepository.recordPublishedMessage({
+        agentKey: persona.key,
+        channelId: publishedNewsMessage.channelId,
+        mode: "ai_news_reply"
+      });
+      await this.eventRepository.saveEvent({
+        type: "ai_news_reply_published",
+        triggerType: "ai_news",
+        agentKey: persona.key,
+        channelId: publishedNewsMessage.channelId,
+        mode: "ai_news_reply",
+        published: true
+      });
+
+      return reply;
+    } catch (error) {
+      await this.eventRepository.saveEvent({
+        type: "ai_news_reply_failed",
+        triggerType: "ai_news",
+        agentKey: persona.key,
+        channelId: publishedNewsMessage.channelId,
+        mode: "ai_news_reply",
+        published: false,
+        reason: "discord_reply_failed",
+        meta: {
+          error: error.message
+        }
+      });
+
+      return null;
+    }
   }
 
   async publishNews(client, { channelId = null, force = false } = {}) {
@@ -613,13 +723,19 @@ class AiNewsService {
       return false;
     }
 
-    const content = await this.buildMessage({
+    const content = await this.buildNewsPost({
       candidate,
       persona,
       channelId: channelConfig.channelId,
       runtimeConfig
     });
     const published = await this.sendMessage(discordChannel, content.trim());
+    const opinionReply = await this.buildOpinionReply({
+      candidate,
+      persona,
+      channelId: channelConfig.channelId,
+      runtimeConfig
+    });
 
     await this.messageIngestionService.ingestAgentMessage({
       discordMessage: published,
@@ -650,6 +766,12 @@ class AiNewsService {
         sourceUrl: candidate.sourceUrl,
         title: candidate.title
       }
+    });
+
+    await this.publishOpinionReply({
+      publishedNewsMessage: published,
+      content: opinionReply,
+      persona
     });
 
     this.logger.info("AI news published", {

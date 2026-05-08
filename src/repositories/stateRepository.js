@@ -70,6 +70,8 @@ async function recordPublishedMessage({ agentKey, channelId, mode }) {
     } else if (mode === "ai_news") {
       channel.aiNewsCountsByDate[today] ||= 0;
       channel.aiNewsCountsByDate[today] += 1;
+    } else if (mode === "ai_news_reply") {
+      // Reply to the daily news post should not count as a second news item.
     } else if (mode === "weekly_poll") {
       agentChannel.lastSpontaneousAt = now;
     } else {
