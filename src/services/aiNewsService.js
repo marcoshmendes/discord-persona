@@ -569,55 +569,74 @@ class AiNewsService {
       return fallbackOpinionReply(candidate);
     }
 
-    const memories = await this.memoryRepository.getMemories();
-    const recentMessages = await this.messageRepository.listRecentMessagesByChannel(
-      channelId,
-      runtimeConfig.messageHistoryLimit
-    );
-    const personaContext = this.personaEngine.buildPersonaContext(persona, memories, channelId, recentMessages);
-    const memoryBlock = [
-      ...personaContext.memories.serverProfile,
-      ...personaContext.memories.personaNotes,
-      ...personaContext.memories.channelNotes,
-      ...personaContext.memories.participantNotes
-    ].join("\n");
+    try {
+      const memories = await this.memoryRepository.getMemories();
+      const recentMessages = await this.messageRepository.listRecentMessagesByChannel(
+        channelId,
+        runtimeConfig.messageHistoryLimit
+      );
+      const personaContext = this.personaEngine.buildPersonaContext(persona, memories, channelId, recentMessages);
+      const memoryBlock = [
+        ...personaContext.memories.serverProfile,
+        ...personaContext.memories.personaNotes,
+        ...personaContext.memories.channelNotes,
+        ...personaContext.memories.participantNotes
+      ].join("\n");
 
-    const result = await createChatCompletionWithFallback({
-      primaryModel: this.models.generation,
-      temperature: 0.75,
-      messages: [
-        {
-          role: "system",
-          content: persona.systemPrompt
-        },
-        {
-          role: "user",
-          content: [
-            "Escreva uma resposta do Steve para a própria postagem de notícia no Discord.",
-            "Objetivo: dar a visão pessoal dele e instigar conversa.",
-            "Regras:",
-            "- No máximo 2 blocos curtos.",
-            "- Não use travessão.",
-            "- Não repita a manchete.",
-            "- Não faça resumo da notícia.",
-            "- Traga uma leitura própria de produto, mercado, workflow, distribuição ou competição.",
-            "- Termine com uma pergunta curta que convide o grupo a reagir.",
-            "- Soe como uma continuação natural da postagem anterior.",
-            "",
-            `Notícia: ${candidate.title}`,
-            `Resumo: ${candidate.summary || "sem resumo"}`,
-            `Fonte: ${candidate.sourceName}`,
-            `URL: ${candidate.sourceUrl}`,
-            "",
-            `Memórias relevantes:\n${memoryBlock || "nenhuma"}`,
-            "",
-            `Contexto recente do canal:\n${buildRecentContext(recentMessages) || "nenhum"}`
-          ].join("\n")
+      const result = await createChatCompletionWithFallback({
+        primaryModel: this.models.generation,
+        temperature: 0.75,
+        messages: [
+          {
+            role: "system",
+            content: persona.systemPrompt
+          },
+          {
+            role: "user",
+            content: [
+              "Escreva uma resposta do Steve para a própria postagem de notícia no Discord.",
+              "Objetivo: dar a visão pessoal dele e instigar conversa.",
+              "Regras:",
+              "- No máximo 2 blocos curtos.",
+              "- Não use travessão.",
+              "- Não repita a manchete.",
+              "- Não faça resumo da notícia.",
+              "- Traga uma leitura própria de produto, mercado, workflow, distribuição ou competição.",
+              "- Termine com uma pergunta curta que convide o grupo a reagir.",
+              "- Soe como uma continuação natural da postagem anterior.",
+              "",
+              `Notícia: ${candidate.title}`,
+              `Resumo: ${candidate.summary || "sem resumo"}`,
+              `Fonte: ${candidate.sourceName}`,
+              `URL: ${candidate.sourceUrl}`,
+              "",
+              `Memórias relevantes:\n${memoryBlock || "nenhuma"}`,
+              "",
+              `Contexto recente do canal:\n${buildRecentContext(recentMessages) || "nenhum"}`
+            ].join("\n")
+          }
+        ]
+      });
+
+      const content = result.content.trim();
+      return content || fallbackOpinionReply(candidate);
+    } catch (error) {
+      await this.eventRepository.saveEvent({
+        type: "ai_news_reply_generation_failed",
+        triggerType: "ai_news",
+        agentKey: persona.key,
+        channelId,
+        mode: "ai_news_reply",
+        published: false,
+        reason: "llm_generation_failed",
+        meta: {
+          error: error.message,
+          sourceUrl: candidate.sourceUrl
         }
-      ]
-    });
+      });
 
-    return result.content.trim();
+      return fallbackOpinionReply(candidate);
+    }
   }
 
   async publishOpinionReply({ publishedNewsMessage, content, persona }) {
