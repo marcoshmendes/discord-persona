@@ -640,6 +640,15 @@ class AiNewsService {
   }
 
   async publishOpinionReply({ publishedNewsMessage, content, persona }) {
+    this.logger.info("AI news reply attempt", {
+      messageId: publishedNewsMessage?.id || null,
+      channelId: publishedNewsMessage?.channelId || null,
+      guildId: publishedNewsMessage?.guildId || null,
+      channelType: publishedNewsMessage?.channel?.type || null,
+      hasReplyMethod: typeof publishedNewsMessage?.reply === "function",
+      contentLength: String(content || "").length
+    });
+
     try {
       const reply = await publishedNewsMessage.reply({
         content,
@@ -668,8 +677,24 @@ class AiNewsService {
         published: true
       });
 
+      this.logger.info("AI news reply published", {
+        messageId: publishedNewsMessage.id,
+        replyId: reply.id,
+        channelId: publishedNewsMessage.channelId
+      });
+
       return reply;
     } catch (error) {
+      this.logger.error("AI news reply failed", {
+        messageId: publishedNewsMessage?.id || null,
+        channelId: publishedNewsMessage?.channelId || null,
+        errorName: error?.name || null,
+        errorCode: error?.code || null,
+        errorMessage: error?.message || null,
+        rawError: error?.rawError || null,
+        stack: error?.stack || null
+      });
+
       await this.eventRepository.saveEvent({
         type: "ai_news_reply_failed",
         triggerType: "ai_news",
@@ -749,6 +774,15 @@ class AiNewsService {
       runtimeConfig
     });
     const published = await this.sendMessage(discordChannel, content.trim());
+
+    this.logger.info("AI news primary post published", {
+      messageId: published.id,
+      channelId: published.channelId,
+      guildId: published.guildId,
+      channelType: published.channel?.type || null,
+      sourceUrl: candidate.sourceUrl
+    });
+
     const opinionReply = await this.buildOpinionReply({
       candidate,
       persona,
