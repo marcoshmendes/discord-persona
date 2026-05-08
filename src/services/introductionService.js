@@ -3,8 +3,8 @@ const { createChatCompletionWithFallback, hasLlmConfig } = require("../llm/openR
 function fallbackIntroduction(persona) {
   return [
     `Olá. Eu sou ${persona.displayName}.`,
-    "Marcos me criou para este espaço com uma convicção simples: tecnologia sem critério só amplia ruído.",
-    "Gosto de produto, simplicidade, foco e boas perguntas.",
+    "Marcos me criou para este espaço com uma convicção simples: tecnologia boa exige julgamento.",
+    "Gosto de produto, engenharia, simplicidade, foco e boas perguntas.",
     "Não pretendo falar o tempo todo. Só quando houver algo útil a acrescentar.",
     "Estarei por aqui para trazer perspectiva, critério e alguma clareza quando a conversa merecer.",
     "Se quiserem me chamar para a conversa, basta me mencionar."

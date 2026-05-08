@@ -1,5 +1,6 @@
 const { createChatCompletionWithFallback, hasLlmConfig } = require("../llm/openRouterClient");
 const { buildRecentContext } = require("../engine/contextAnalyzer");
+const { sanitizeAgentText } = require("../utils/textSanitizer");
 
 const USER_AGENT = "Mozilla/5.0 (compatible; SteveBot/1.0; +https://example.com)";
 const AI_KEYWORDS = [
@@ -390,9 +391,9 @@ function fallbackComment(candidate) {
 
 function fallbackOpinionReply(candidate) {
   return [
-    "Parte interessante aqui não é só a novidade.",
-    "É o que ela muda na expectativa de produto, workflow e competição entre labs.",
-    "Isso muda uso real, ou só melhora manchete?"
+    "O ponto que me interessa aqui é o efeito no workflow de quem constrói produto e escreve código todos os dias.",
+    "Se isso melhora revisão, depuração e confiança, vira ferramenta séria. Se só amplia benchmark, ainda é cedo.",
+    "Para vocês, isso muda trabalho real ou só discurso de lançamento?"
   ].join("\n\n");
 }
 
@@ -618,7 +619,7 @@ class AiNewsService {
         ]
       });
 
-      const content = result.content.trim();
+      const content = sanitizeAgentText(result.content.trim());
       return content || fallbackOpinionReply(candidate);
     } catch (error) {
       await this.eventRepository.saveEvent({
@@ -651,7 +652,7 @@ class AiNewsService {
 
     try {
       const reply = await publishedNewsMessage.reply({
-        content,
+        content: sanitizeAgentText(content),
         allowedMentions: {
           repliedUser: false
         }

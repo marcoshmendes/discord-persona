@@ -9,7 +9,7 @@ function fallbackSpontaneousMessage({ persona, mode, topic }) {
   }
 
   if (mode === "reflection") {
-    return `Talvez ponto central sobre ${topic} não seja velocidade. Talvez seja julgamento. Ferramenta boa amplia clareza. Ferramenta ruim amplia ruído.`;
+    return `Em ${topic}, o ponto central talvez seja menos velocidade e mais qualidade de decisão. Se isso ajuda a construir, revisar e operar melhor, aí existe avanço real.`;
   }
 
   return `Em ${topic}, quase sempre problema não é falta de feature. É falta de foco.`;

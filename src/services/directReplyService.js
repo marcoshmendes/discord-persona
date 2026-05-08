@@ -1,5 +1,6 @@
 const { buildGenerationMessages } = require("../llm/prompts");
 const { createChatCompletionWithFallback, hasLlmConfig } = require("../llm/openRouterClient");
+const { sanitizeAgentText } = require("../utils/textSanitizer");
 
 function fallbackDirectReply({ persona, userMessage }) {
   if ((userMessage || "").toLowerCase().includes("ia")) {
@@ -35,15 +36,17 @@ class DirectReplyService {
   }
 
   async publishReply(message, content) {
+    const sanitizedContent = sanitizeAgentText(content);
+
     try {
       return await message.reply({
-        content,
+        content: sanitizedContent,
         allowedMentions: {
           repliedUser: false
         }
       });
     } catch (error) {
-      return this.sendMessage(message.channel, content);
+      return this.sendMessage(message.channel, sanitizedContent);
     }
   }
 
