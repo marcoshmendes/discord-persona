@@ -2,7 +2,7 @@ const { openRouter } = require("../config/env");
 const { createChatCompletionWithFallback } = require("../llm/openRouterClient");
 const { buildDecisionPrompt } = require("../llm/prompts");
 const { weightedChoice } = require("../utils/random");
-const { dateKey, minutesSince } = require("../utils/time");
+const { currentHourInTimezone, dateKey, isHourWithinWindow, minutesSince } = require("../utils/time");
 
 function parseJsonSafely(text) {
   try {
@@ -67,6 +67,17 @@ function checkDeterministicGuards({ persona, channelConfig, runtimeConfig, state
   }
 
   if (triggerType === "spontaneous") {
+    const activeHours = runtimeConfig.spontaneousActiveHours;
+
+    if (activeHours) {
+      const timezone = runtimeConfig.timezone || "UTC";
+      const currentHour = currentHourInTimezone(timezone);
+
+      if (!isHourWithinWindow(currentHour, activeHours.start, activeHours.end)) {
+        return { blocked: true, reason: "outside_spontaneous_hours", mode: "silence" };
+      }
+    }
+
     if (recentMessages.length < runtimeConfig.limits.minRecentMessagesForSpontaneous) {
       return { blocked: true, reason: "not_enough_recent_messages", mode: "silence" };
     }

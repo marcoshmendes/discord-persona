@@ -6,6 +6,17 @@ function looksLikeAmbientQuestion(content) {
     || /^(como|qual|quais|por que|porque|vale|compensa|tem|algu[eé]m|d[aá] pra)\b/.test(normalized);
 }
 
+async function getReplyTargetAgentKey(message, deps) {
+  const replyToMessageId = message.reference?.messageId;
+
+  if (!replyToMessageId) {
+    return null;
+  }
+
+  const referencedMessage = await deps.messageRepository.findMessageByDiscordMessageId(replyToMessageId);
+  return referencedMessage?.sourceType === "agent" ? referencedMessage.agentKey : null;
+}
+
 async function handleMessageCreate(message, deps) {
   if (!message.inGuild() || message.author.bot) {
     return;
@@ -13,9 +24,14 @@ async function handleMessageCreate(message, deps) {
 
   const personas = await deps.personaRepository.listPersonas();
   const botWasMentioned = message.mentions.users.has(deps.client.user.id);
+  const replyTargetAgentKey = await getReplyTargetAgentKey(message, deps);
   let mentionedAgentKeys = personas
     .filter((persona) => message.content.toLowerCase().includes(`@${persona.displayName.toLowerCase()}`))
     .map((persona) => persona.key);
+
+  if (mentionedAgentKeys.length === 0 && replyTargetAgentKey) {
+    mentionedAgentKeys = [replyTargetAgentKey];
+  }
 
   if (mentionedAgentKeys.length === 0 && botWasMentioned) {
     const enabledPersonas = personas.filter((persona) => persona.enabled);

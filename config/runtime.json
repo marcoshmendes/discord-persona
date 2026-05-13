@@ -8,6 +8,10 @@
     "min": 20,
     "max": 60
   },
+  "spontaneousActiveHours": {
+    "start": 7,
+    "end": 1
+  },
   "socialReactions": {
     "enabled": true,
     "probability": 0.3,

@@ -35,8 +35,18 @@ async function listRecentMessagesByChannel(channelId, limit = 30) {
     .slice(-limit);
 }
 
+async function findMessageByDiscordMessageId(discordMessageId) {
+  if (!discordMessageId) {
+    return null;
+  }
+
+  const messages = await listMessages();
+  return messages.find((message) => message.discordMessageId === discordMessageId) || null;
+}
+
 module.exports = {
   saveMessage,
   listMessages,
-  listRecentMessagesByChannel
+  listRecentMessagesByChannel,
+  findMessageByDiscordMessageId
 };

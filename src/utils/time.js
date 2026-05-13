@@ -34,11 +34,39 @@ function minutesSince(isoString) {
   return Math.floor((Date.now() - new Date(isoString).getTime()) / 60000);
 }
 
+function currentHourInTimezone(timezone, date = new Date()) {
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    timeZone: timezone,
+    hour: "numeric",
+    hourCycle: "h23"
+  });
+
+  return Number(formatter.format(date));
+}
+
+function isHourWithinWindow(hour, start, end) {
+  if (![hour, start, end].every(Number.isInteger)) {
+    return true;
+  }
+
+  if (start === end) {
+    return true;
+  }
+
+  if (start < end) {
+    return hour >= start && hour < end;
+  }
+
+  return hour >= start || hour < end;
+}
+
 module.exports = {
   sleep,
   minutesToMs,
   isoNow,
   dateKey,
   weekKey,
-  minutesSince
+  minutesSince,
+  currentHourInTimezone,
+  isHourWithinWindow
 };
