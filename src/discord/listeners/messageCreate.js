@@ -22,6 +22,8 @@ async function handleMessageCreate(message, deps) {
     return;
   }
 
+  const channelConfig = await deps.channelRepository.getChannelById(message.channelId);
+
   const personas = await deps.personaRepository.listPersonas();
   const botWasMentioned = message.mentions.users.has(deps.client.user.id);
   const replyTargetAgentKey = await getReplyTargetAgentKey(message, deps);
@@ -44,7 +46,14 @@ async function handleMessageCreate(message, deps) {
   await deps.messageIngestionService.ingestDiscordMessage(message, mentionedAgentKeys);
 
   if (mentionedAgentKeys.length === 0) {
-    await deps.reactionService.maybeReactToMessage(message);
+    if (channelConfig?.allowReactions) {
+      await deps.reactionService.maybeReactToMessage(message);
+    }
+
+    if (!channelConfig?.allowObservation) {
+      return;
+    }
+
     if (!looksLikeAmbientQuestion(message.content)) {
       return;
     }
@@ -55,8 +64,6 @@ async function handleMessageCreate(message, deps) {
     if (!persona) {
       return;
     }
-
-    const channelConfig = await deps.channelRepository.getChannelById(message.channelId);
     const runtimeConfig = await deps.runtimeRepository.getRuntimeConfig();
     const state = await deps.stateRepository.getState();
     const recentMessages = await deps.messageRepository.listRecentMessagesByChannel(
@@ -105,7 +112,6 @@ async function handleMessageCreate(message, deps) {
   }
 
   const persona = await deps.personaRepository.getPersonaByKey(mentionedAgentKeys[0]);
-  const channelConfig = await deps.channelRepository.getChannelById(message.channelId);
   const runtimeConfig = await deps.runtimeRepository.getRuntimeConfig();
   const state = await deps.stateRepository.getState();
 

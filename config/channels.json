@@ -3,14 +3,14 @@
     {
       "channelId": "1502011965084799027",
       "label": "test-bot",
-      "allowObservation": true,
-      "allowMentions": true,
-      "allowSpontaneous": true,
-      "allowReactions": true,
+      "allowObservation": false,
+      "allowMentions": false,
+      "allowSpontaneous": false,
+      "allowReactions": false,
       "allowAiNews": false,
-      "allowWeeklyPoll": true,
+      "allowWeeklyPoll": false,
       "cooldownMinutes": 90,
-      "maxSpontaneousPerDay": 3
+      "maxSpontaneousPerDay": 2
     },
     {
       "channelId": "1476635242667315402",
@@ -22,7 +22,7 @@
       "allowAiNews": true,
       "allowWeeklyPoll": true,
       "cooldownMinutes": 90,
-      "maxSpontaneousPerDay": 3
+      "maxSpontaneousPerDay": 2
     }
   ]
 }

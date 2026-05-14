@@ -39,6 +39,27 @@ function normalizeDecision(triggerType, decision) {
   };
 }
 
+function isHotConversation(recentMessages, runtimeConfig) {
+  const hotConfig = runtimeConfig.hotConversation;
+
+  if (!hotConfig?.enabled) {
+    return false;
+  }
+
+  const windowMinutes = hotConfig.windowMinutes || 30;
+  const minMessages = hotConfig.minMessages || 8;
+  const minHumanMessages = hotConfig.minHumanMessages || 6;
+  const recentWindowMessages = recentMessages.filter(
+    (message) => minutesSince(message.createdAt) <= windowMinutes
+  );
+  const recentHumanMessages = recentWindowMessages.filter(
+    (message) => message.sourceType !== "agent"
+  );
+
+  return recentWindowMessages.length >= minMessages
+    && recentHumanMessages.length >= minHumanMessages;
+}
+
 function checkDeterministicGuards({ persona, channelConfig, runtimeConfig, state, channelId, recentMessages, triggerType }) {
   if (!persona?.enabled) {
     return { blocked: true, reason: "persona_disabled", mode: "silence" };
@@ -84,10 +105,20 @@ function checkDeterministicGuards({ persona, channelConfig, runtimeConfig, state
 
     const agentState = personaState?.channels?.[channelId];
     const channelState = state.channels?.[channelId];
-    const samePersonaCooldown = persona.cooldownMinutes || runtimeConfig.limits.samePersonaPerChannelCooldownMinutes;
-    const anyAgentCooldown = runtimeConfig.limits.anyAgentPerChannelCooldownMinutes;
+    const lastMessage = recentMessages[recentMessages.length - 1];
+    const hotConversation = isHotConversation(recentMessages, runtimeConfig);
+    const samePersonaCooldown = hotConversation
+      ? (runtimeConfig.hotConversation.samePersonaCooldownMinutes || persona.cooldownMinutes || runtimeConfig.limits.samePersonaPerChannelCooldownMinutes)
+      : (persona.cooldownMinutes || runtimeConfig.limits.samePersonaPerChannelCooldownMinutes);
+    const anyAgentCooldown = hotConversation
+      ? (runtimeConfig.hotConversation.anyAgentCooldownMinutes || runtimeConfig.limits.anyAgentPerChannelCooldownMinutes)
+      : runtimeConfig.limits.anyAgentPerChannelCooldownMinutes;
     const dailyLimit = channelConfig.maxSpontaneousPerDay || runtimeConfig.limits.maxSpontaneousPerChannelPerDay;
     const todayCount = channelState?.spontaneousCountsByDate?.[dateKey()] || 0;
+
+    if (lastMessage?.sourceType === "agent" && lastMessage?.agentKey === persona.key) {
+      return { blocked: true, reason: "same_persona_last_message", mode: "silence" };
+    }
 
     if (minutesSince(agentState?.lastSpontaneousAt) < samePersonaCooldown) {
       return { blocked: true, reason: "same_persona_cooldown", mode: "silence" };

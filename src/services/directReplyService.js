@@ -1,6 +1,6 @@
 const { buildGenerationMessages } = require("../llm/prompts");
 const { createChatCompletionWithFallback, hasLlmConfig } = require("../llm/openRouterClient");
-const { sanitizeAgentText } = require("../utils/textSanitizer");
+const { truncateAgentText } = require("../utils/textSanitizer");
 
 function fallbackDirectReply({ persona, userMessage }) {
   if ((userMessage || "").toLowerCase().includes("ia")) {
@@ -35,18 +35,20 @@ class DirectReplyService {
     this.models = models;
   }
 
-  async publishReply(message, content) {
-    const sanitizedContent = sanitizeAgentText(content);
+  async publishReply(message, content, persona) {
+    const finalContent = truncateAgentText(content, persona?.maxMessageLength);
 
     try {
       return await message.reply({
-        content: sanitizedContent,
+        content: finalContent,
         allowedMentions: {
           repliedUser: false
         }
       });
     } catch (error) {
-      return this.sendMessage(message.channel, sanitizedContent);
+      return this.sendMessage(message.channel, finalContent, {
+        maxLength: persona?.maxMessageLength
+      });
     }
   }
 
@@ -96,7 +98,7 @@ class DirectReplyService {
     }
 
     const mode = modeOverride || decision.mode;
-    const published = await this.publishReply(message, content.trim());
+    const published = await this.publishReply(message, content.trim(), persona);
     await this.messageIngestionService.ingestAgentMessage({
       discordMessage: published,
       agentKey: persona.key,

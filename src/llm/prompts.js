@@ -45,6 +45,10 @@ function buildGenerationMessages({ personaContext, recentContext, userMessage, d
     ...personaContext.memories.channelNotes,
     ...personaContext.memories.participantNotes
   ].join("\n");
+  const responseStyleBlock = (personaContext.persona.responseStyle || []).join("\n- ");
+  const goodExamplesBlock = (personaContext.persona.examples?.good || []).join("\n- ");
+  const badExamplesBlock = (personaContext.persona.examples?.bad || []).join("\n- ");
+  const maxLength = personaContext.persona.maxMessageLength || 800;
 
   return [
     {
@@ -57,6 +61,9 @@ function buildGenerationMessages({ personaContext, recentContext, userMessage, d
         `Decision mode: ${decisionMode}`,
         `Dominant topic: ${topic || "general"}`,
         `Channel summary: ${summary || "none"}`,
+        `Persona response style:\n- ${responseStyleBlock || "none"}`,
+        `Good style examples:\n- ${goodExamplesBlock || "none"}`,
+        `Bad style examples:\n- ${badExamplesBlock || "none"}`,
         `Relevant memories:\n${memoryBlock || "none"}`,
         `Recent channel context:\n${recentContext || "none"}`,
         `User message, if any:\n${userMessage || "none"}`,
@@ -64,7 +71,8 @@ function buildGenerationMessages({ personaContext, recentContext, userMessage, d
         "If this is a spontaneous message, anchor it to something concrete from the recent channel context.",
         "Do not sound like a lecture, sermon, vague deep thought or abstract life lesson.",
         "Do not introduce a random topic out of nowhere.",
-        "Prefer a short observation, question or opinion that clearly fits what people were already discussing."
+        "Prefer a short observation, question or opinion that clearly fits what people were already discussing.",
+        `Hard limit: keep final message at or under ${maxLength} characters.`
       ].join("\n\n")
     }
   ];

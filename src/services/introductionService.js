@@ -1,4 +1,5 @@
 const { createChatCompletionWithFallback, hasLlmConfig } = require("../llm/openRouterClient");
+const { truncateAgentText } = require("../utils/textSanitizer");
 
 function fallbackIntroduction(persona) {
   return [
@@ -37,6 +38,9 @@ class IntroductionService {
 
     const serverProfile = (memories.server_profile || []).join("\n");
     const personaNotes = (memories.persona_notes?.[persona.key] || []).join("\n");
+    const responseStyleBlock = (persona.responseStyle || []).join("\n- ");
+    const goodExamplesBlock = (persona.examples?.good || []).join("\n- ");
+    const badExamplesBlock = (persona.examples?.bad || []).join("\n- ");
 
     const result = await createChatCompletionWithFallback({
       primaryModel: this.models.generation,
@@ -60,8 +64,12 @@ class IntroductionService {
             "Diga com discrição que você foi criado pelo Marcos.",
             "Feche dizendo que você estará por ali quando houver algo útil, claro ou relevante a acrescentar.",
             "Convide as pessoas a mencionar o bot sem usar frases como \"me testa\" ou \"me usa\".",
+            `Response style:\n- ${responseStyleBlock || "none"}`,
+            `Good examples:\n- ${goodExamplesBlock || "none"}`,
+            `Bad examples:\n- ${badExamplesBlock || "none"}`,
             `Server profile:\n${serverProfile || "none"}`,
-            `Persona notes:\n${personaNotes || "none"}`
+            `Persona notes:\n${personaNotes || "none"}`,
+            `Hard limit: keep final message at or under ${persona.maxMessageLength || 800} characters.`
           ].join("\n\n")
         }
       ]
@@ -86,7 +94,10 @@ class IntroductionService {
       return false;
     }
 
-    const content = await this.buildIntroduction(persona, memories);
+    const content = truncateAgentText(
+      await this.buildIntroduction(persona, memories),
+      persona.maxMessageLength
+    );
     const published = await channel.send({ content });
 
     await this.messageIngestionService.ingestAgentMessage({

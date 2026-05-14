@@ -5,8 +5,8 @@
   "messageHistoryLimit": 30,
   "summaryHistoryLimit": 50,
   "spontaneousIntervalMinutes": {
-    "min": 20,
-    "max": 60
+    "min": 45,
+    "max": 120
   },
   "spontaneousActiveHours": {
     "start": 7,
@@ -21,6 +21,14 @@
   "ambientReplies": {
     "enabled": true,
     "probability": 0.12
+  },
+  "hotConversation": {
+    "enabled": true,
+    "windowMinutes": 30,
+    "minMessages": 8,
+    "minHumanMessages": 6,
+    "samePersonaCooldownMinutes": 45,
+    "anyAgentCooldownMinutes": 30
   },
   "aiNews": {
     "enabled": true,
@@ -50,9 +58,9 @@
   },
   "limits": {
     "samePersonaPerChannelCooldownMinutes": 90,
-    "samePersonaAmbientReplyCooldownMinutes": 240,
-    "anyAgentPerChannelCooldownMinutes": 30,
-    "maxSpontaneousPerChannelPerDay": 3,
+    "samePersonaAmbientReplyCooldownMinutes": 480,
+    "anyAgentPerChannelCooldownMinutes": 60,
+    "maxSpontaneousPerChannelPerDay": 2,
     "maxAmbientRepliesPerChannelPerDay": 1,
     "maxDirectRepliesPerHourPerChannel": 8,
     "minRecentMessagesForSpontaneous": 3,

@@ -159,7 +159,9 @@ class SpontaneousAgentService {
       });
     }
 
-    const published = await this.sendMessage(discordChannel, content.trim());
+    const published = await this.sendMessage(discordChannel, content.trim(), {
+      maxLength: persona.maxMessageLength
+    });
     await this.messageIngestionService.ingestAgentMessage({
       discordMessage: published,
       agentKey: persona.key,

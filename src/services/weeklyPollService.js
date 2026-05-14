@@ -1,6 +1,7 @@
 const { createChatCompletionWithFallback, hasLlmConfig } = require("../llm/openRouterClient");
 const { detectDominantTopic, buildRecentContext } = require("../engine/contextAnalyzer");
 const { weekKey } = require("../utils/time");
+const { truncateAgentText } = require("../utils/textSanitizer");
 
 function buildFallbackPoll(topic) {
   const normalized = (topic || "").toLowerCase();
@@ -80,6 +81,9 @@ class WeeklyPollService {
 
     const serverProfile = (memories.server_profile || []).join("\n");
     const personaNotes = (memories.persona_notes?.[persona.key] || []).join("\n");
+    const responseStyleBlock = (persona.responseStyle || []).join("\n- ");
+    const goodExamplesBlock = (persona.examples?.good || []).join("\n- ");
+    const badExamplesBlock = (persona.examples?.bad || []).join("\n- ");
 
     const result = await createChatCompletionWithFallback({
       primaryModel: this.models.generation,
@@ -97,6 +101,12 @@ class WeeklyPollService {
             "Ela deve ser curta, provocativa, clara e divertida para um server tech.",
             "Tema principal da conversa recente:",
             topic || "geral",
+            "",
+            `Response style:\n- ${responseStyleBlock || "none"}`,
+            "",
+            `Good examples:\n- ${goodExamplesBlock || "none"}`,
+            "",
+            `Bad examples:\n- ${badExamplesBlock || "none"}`,
             "",
             "Contexto recente do canal:",
             recentContext || "nenhum",
@@ -207,7 +217,7 @@ class WeeklyPollService {
 
     try {
       const published = await discordChannel.send({
-        content: pollData.intro,
+        content: truncateAgentText(pollData.intro, persona.maxMessageLength),
         poll: {
           question: {
             text: pollData.question
