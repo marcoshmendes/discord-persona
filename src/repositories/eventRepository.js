@@ -79,8 +79,16 @@ async function listEvents() {
     .map(fromRow);
 }
 
+async function listEventsSince(type, createdAt) {
+  return getDatabase()
+    .prepare("SELECT * FROM events WHERE type = ? AND created_at >= ? ORDER BY created_at, rowid")
+    .all(type, createdAt)
+    .map(fromRow);
+}
+
 module.exports = {
   saveEvent,
   insertEvents,
-  listEvents
+  listEvents,
+  listEventsSince
 };

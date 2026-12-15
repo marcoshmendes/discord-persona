@@ -41,6 +41,7 @@
     "maxPostsPerDay": 1,
     "maxAgeHours": 48,
     "maxItems": 5,
+    "recentStoriesDays": 7,
     "maxCandidatesPerSource": 5,
     "selectionCandidateLimit": 15,
     "minimumScore": 85,

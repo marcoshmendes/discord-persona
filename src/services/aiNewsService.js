@@ -6,6 +6,8 @@ const USER_AGENT = "Mozilla/5.0 (compatible; SteveBot/1.0; +https://example.com)
 const FETCH_TIMEOUT_MS = 15000;
 const ARTICLE_TEXT_LIMIT = 4000;
 const DIGEST_TITLE = "Steve Letter";
+const TRACKING_PARAM_PATTERN = /^(utm_.*|ref|ref_src|fbclid|gclid|mc_cid|mc_eid)$/i;
+const DAY_MS = 24 * 60 * 60 * 1000;
 const AI_KEYWORDS = [
   "ai",
   "ia",
@@ -196,6 +198,26 @@ function uniqueBy(items, selector) {
   });
 }
 
+// Same article, same key: no tracking parameters, no fragment, no "www.",
+// no trailing slash.
+function normalizeNewsUrl(url) {
+  try {
+    const parsed = new URL(url);
+    parsed.hash = "";
+    parsed.hostname = parsed.hostname.replace(/^www\./, "");
+
+    for (const key of [...parsed.searchParams.keys()]) {
+      if (TRACKING_PARAM_PATTERN.test(key)) {
+        parsed.searchParams.delete(key);
+      }
+    }
+
+    return parsed.toString().replace(/\/$/, "");
+  } catch (error) {
+    return url;
+  }
+}
+
 async function fetchText(url) {
   const response = await fetch(url, {
     headers: {
@@ -375,11 +397,11 @@ async function fetchHackerNewsCandidates(source, limit = 30) {
 
 function filterRelevantCandidates(candidates, runtimeConfig, state) {
   const maxAgeHours = runtimeConfig.aiNews?.maxAgeHours || 48;
-  const postedUrls = new Set(state.global?.postedAiNewsUrls || []);
+  const postedUrls = new Set((state.global?.postedAiNewsUrls || []).map(normalizeNewsUrl));
 
-  return uniqueBy(candidates, (item) => item.sourceUrl)
+  return uniqueBy(candidates, (item) => normalizeNewsUrl(item.sourceUrl))
     .filter((item) => item.sourceUrl && item.title)
-    .filter((item) => !postedUrls.has(item.sourceUrl))
+    .filter((item) => !postedUrls.has(normalizeNewsUrl(item.sourceUrl)))
     .filter((item) => item.official || textHasAiKeywords(`${item.title} ${item.summary || ""}`))
     .filter((item) => ageInHours(item.publishedAt) <= maxAgeHours || item.publishedAt === null)
     .map((item) => ({
@@ -459,6 +481,7 @@ function buildDigestBlocks(items) {
 function fallbackDigestItems(candidates) {
   return candidates.map((candidate) => ({
     url: candidate.sourceUrl,
+    sourceTitle: candidate.title,
     shortLabel: truncateAgentText(cleanHeadline(candidate.title), 40),
     headline: cleanHeadline(candidate.title),
     body: truncateAgentText(sanitizeAgentText(candidate.description || candidate.summary || "Sem resumo disponível"), 450),
@@ -523,7 +546,29 @@ class AiNewsService {
     return allCandidates;
   }
 
-  async selectDigestCandidates(candidates, runtimeConfig) {
+  // Stories posted in the last aiNews.recentStoriesDays days, so the picker
+  // can skip the same news when it comes back under another link.
+  async listRecentStories(runtimeConfig) {
+    const days = runtimeConfig.aiNews?.recentStoriesDays || 7;
+    const since = new Date(Date.now() - days * DAY_MS).toISOString();
+    const events = await this.eventRepository.listEventsSince("ai_news_published", since);
+
+    return events.flatMap((event) => {
+      const postedAt = event.createdAt.slice(0, 10);
+
+      if (Array.isArray(event.meta?.items)) {
+        return event.meta.items.map((item) => ({
+          title: item.sourceTitle || item.headline,
+          headline: item.headline,
+          postedAt
+        }));
+      }
+
+      return event.meta?.title ? [{ title: event.meta.title, postedAt }] : [];
+    });
+  }
+
+  async selectDigestCandidates(candidates, runtimeConfig, recentStories = []) {
     const maxItems = runtimeConfig.aiNews?.maxItems || 5;
     const topCandidates = candidates.slice(0, runtimeConfig.aiNews?.selectionCandidateLimit || 15);
 
@@ -551,6 +596,8 @@ class AiNewsService {
             `Pick between 1 and ${maxItems} stories. Never more than ${maxItems}.`,
             `Pick 3 to ${maxItems} only when there are that many genuinely interesting stories. Otherwise pick 1 or 2. Never pad the list with weak items.`,
             "Each pick must be a different story: when two candidates cover the same news, keep only the best source.",
+            "recentlyCovered lists stories already posted in previous digests. Never pick a candidate about one of those stories (same launch, announcement, incident, paper or deal), even from another source or under another headline.",
+            "A follow-up on a covered story is allowed only when it brings materially new facts, such as general availability, a price change or a fix.",
             "Interesting means materially relevant to people who build with AI: models, products, agents, developer tooling, infrastructure, pricing, adoption, security incidents, regulation.",
             "Return an empty list only when no candidate is about AI at all."
           ].join(" ")
@@ -558,6 +605,7 @@ class AiNewsService {
         {
           role: "user",
           content: JSON.stringify({
+            recentlyCovered: recentStories,
             candidates: topCandidates.map((candidate) => ({
               sourceName: candidate.sourceName,
               title: candidate.title,
@@ -647,6 +695,7 @@ class AiNewsService {
 
         return {
           url: candidate.sourceUrl,
+          sourceTitle: candidate.title,
           shortLabel: truncateAgentText(cleanHeadline(written.shortLabel || candidate.title), 60),
           headline: cleanHeadline(written.headline || candidate.title),
           body: truncateAgentText(sanitizeAgentText(written.body), 600),
@@ -661,7 +710,8 @@ class AiNewsService {
   async buildDigest(runtimeConfig, state) {
     const rawCandidates = await this.fetchCandidates(runtimeConfig);
     const candidates = filterRelevantCandidates(rawCandidates, runtimeConfig, state);
-    const selected = await this.selectDigestCandidates(candidates, runtimeConfig);
+    const recentStories = await this.listRecentStories(runtimeConfig);
+    const selected = await this.selectDigestCandidates(candidates, runtimeConfig, recentStories);
 
     if (selected.length === 0) {
       return { candidates, selected, items: [], messages: [] };
@@ -747,7 +797,7 @@ class AiNewsService {
       });
     }
 
-    const sourceUrls = digest.items.map((item) => item.url);
+    const sourceUrls = digest.items.map((item) => normalizeNewsUrl(item.url));
 
     await this.stateRepository.recordPublishedMessage({
       agentKey: persona.key,
@@ -772,6 +822,7 @@ class AiNewsService {
         items: digest.items.map((item) => ({
           siteName: item.siteName,
           url: item.url,
+          sourceTitle: item.sourceTitle,
           headline: item.headline
         }))
       }
