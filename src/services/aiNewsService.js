@@ -1,8 +1,10 @@
 const { createChatCompletionWithFallback, hasLlmConfig } = require("../llm/openRouterClient");
-const { buildRecentContext } = require("../engine/contextAnalyzer");
-const { sanitizeAgentText } = require("../utils/textSanitizer");
+const { sanitizeAgentText, truncateAgentText } = require("../utils/textSanitizer");
 
 const USER_AGENT = "Mozilla/5.0 (compatible; SteveBot/1.0; +https://example.com)";
+const FETCH_TIMEOUT_MS = 15000;
+const ARTICLE_TEXT_LIMIT = 4000;
+const DISCORD_MESSAGE_LIMIT = 1900;
 const AI_KEYWORDS = [
   "ai",
   "ia",
@@ -89,7 +91,10 @@ function decodeHtmlEntities(text) {
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, "\"")
-    .replace(/&#39;/g, "'");
+    .replace(/&#39;/g, "'")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&#x([0-9a-f]+);/gi, (match, hex) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (match, decimal) => String.fromCodePoint(Number(decimal)));
 }
 
 function stripHtml(text) {
@@ -195,7 +200,8 @@ async function fetchText(url) {
     headers: {
       "User-Agent": USER_AGENT,
       Accept: "text/html,application/xhtml+xml,application/xml,text/xml;q=0.9,*/*;q=0.8"
-    }
+    },
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
   });
 
   if (!response.ok) {
@@ -382,11 +388,104 @@ function filterRelevantCandidates(candidates, runtimeConfig, state) {
     .sort((a, b) => b.score - a.score);
 }
 
-function fallbackComment(candidate) {
-  return [
-    `${candidate.sourceName} publicou algo que merece atenção: ${candidate.title}`,
-    `Fonte: ${candidate.sourceUrl}`
-  ].join("\n\n");
+function extractMetaContent(html, key) {
+  const nameFirst = new RegExp(`<meta[^>]+(?:property|name)=["']${key}["'][^>]*content=["']([^"']*)["']`, "i");
+  const contentFirst = new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]*(?:property|name)=["']${key}["']`, "i");
+  const match = nameFirst.exec(html) || contentFirst.exec(html);
+  return match ? normalizeWhitespace(decodeHtmlEntities(match[1])) : "";
+}
+
+function extractArticleText(html) {
+  const paragraphs = [...String(html || "").matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)]
+    .map((match) => normalizeWhitespace(stripHtml(match[1])))
+    .filter((text) => text.length >= 40);
+
+  return paragraphs.join("\n").slice(0, ARTICLE_TEXT_LIMIT);
+}
+
+function siteNameFromUrl(url) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch (error) {
+    return "";
+  }
+}
+
+// Reads the article itself so the digest can tell what happened, not just
+// repeat the headline. A page that refuses the fetch still gets a site name.
+async function fetchArticleDetails(candidate) {
+  try {
+    const html = await fetchText(candidate.sourceUrl);
+
+    const pageSiteName = extractMetaContent(html, "og:site_name") || siteNameFromUrl(candidate.sourceUrl);
+
+    return {
+      siteName: candidate.official ? candidate.sourceName : pageSiteName,
+      description: extractMetaContent(html, "og:description") || extractMetaContent(html, "description"),
+      articleText: extractArticleText(html)
+    };
+  } catch (error) {
+    return {
+      siteName: siteNameFromUrl(candidate.sourceUrl),
+      description: "",
+      articleText: ""
+    };
+  }
+}
+
+function endWithPeriod(text) {
+  const trimmed = String(text || "").trim();
+  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+}
+
+function cleanHeadline(text) {
+  return sanitizeAgentText(text).replace(/[\s:.;,]+$/, "");
+}
+
+// Newsletter layout: subject line, one bold-headline paragraph per story,
+// then the links wrapped in <> so Discord shows no preview card.
+function buildDigestBlocks(items) {
+  const subject = `### ${items.map((item) => item.shortLabel).join(" / ")}`;
+  const storyBlocks = items.map((item) => {
+    const body = endWithPeriod(item.body);
+    return `**${item.headline}:** ${body} As informações são do site ${item.siteName}.`;
+  });
+  const linkLines = items.map((item) => `- ${item.shortLabel}: <${item.url}>`);
+
+  return [subject, ...storyBlocks, `**Links**\n${linkLines.join("\n")}`];
+}
+
+// Discord caps a message at 2000 characters: split between blocks, never inside one.
+function packBlocksIntoMessages(blocks, limit = DISCORD_MESSAGE_LIMIT) {
+  const messages = [];
+  let current = "";
+
+  for (const block of blocks) {
+    const joined = current ? `${current}\n\n${block}` : block;
+
+    if (joined.length > limit && current) {
+      messages.push(current);
+      current = block;
+    } else {
+      current = joined;
+    }
+  }
+
+  if (current) {
+    messages.push(current);
+  }
+
+  return messages;
+}
+
+function fallbackDigestItems(candidates) {
+  return candidates.map((candidate) => ({
+    url: candidate.sourceUrl,
+    shortLabel: truncateAgentText(cleanHeadline(candidate.title), 40),
+    headline: cleanHeadline(candidate.title),
+    body: truncateAgentText(sanitizeAgentText(candidate.description || candidate.summary || "Sem resumo disponível"), 450),
+    siteName: candidate.siteName
+  }));
 }
 
 class AiNewsService {
@@ -446,15 +545,19 @@ class AiNewsService {
     return allCandidates;
   }
 
-  async selectCandidate(candidates, runtimeConfig) {
-    const topCandidates = candidates.slice(0, runtimeConfig.aiNews?.selectionCandidateLimit || 6);
+  async selectDigestCandidates(candidates, runtimeConfig) {
+    const maxItems = runtimeConfig.aiNews?.maxItems || 5;
+    const topCandidates = candidates.slice(0, runtimeConfig.aiNews?.selectionCandidateLimit || 15);
 
     if (topCandidates.length === 0) {
-      return null;
+      return [];
     }
 
+    const minimumScore = runtimeConfig.aiNews?.minimumScore || 85;
+    const fallbackSelection = topCandidates.filter((candidate) => candidate.score >= minimumScore).slice(0, maxItems);
+
     if (!hasLlmConfig()) {
-      return topCandidates[0]?.score >= (runtimeConfig.aiNews?.minimumScore || 85) ? topCandidates[0] : null;
+      return fallbackSelection;
     }
 
     const result = await createChatCompletionWithFallback({
@@ -465,10 +568,13 @@ class AiNewsService {
         {
           role: "system",
           content: [
-            "You select one news item for a Discord AI community.",
-            "Return only valid JSON with keys: shouldPost, selectedUrl, reason.",
-            "Be conservative. Prefer silence over mediocre or repetitive news.",
-            "Only select an item if it is materially relevant to AI builders, models, products, agents, infrastructure, adoption, pricing, distribution, or regulation."
+            "You pick the stories for a daily AI news digest posted in a Discord community of developers who build with AI.",
+            "Return only valid JSON with keys: selectedUrls (array of candidate urls, best first), reason.",
+            `Pick between 1 and ${maxItems} stories. Never more than ${maxItems}.`,
+            `Pick 3 to ${maxItems} only when there are that many genuinely interesting stories. Otherwise pick 1 or 2. Never pad the list with weak items.`,
+            "Each pick must be a different story: when two candidates cover the same news, keep only the best source.",
+            "Interesting means materially relevant to people who build with AI: models, products, agents, developer tooling, infrastructure, pricing, adoption, security incidents, regulation.",
+            "Return an empty list only when no candidate is about AI at all."
           ].join(" ")
         },
         {
@@ -491,81 +597,108 @@ class AiNewsService {
     try {
       parsed = JSON.parse(result.content);
     } catch (error) {
-      return topCandidates[0]?.score >= (runtimeConfig.aiNews?.minimumScore || 85) ? topCandidates[0] : null;
+      return fallbackSelection;
     }
 
-    if (!parsed?.shouldPost || !parsed.selectedUrl) {
-      return null;
-    }
+    const selectedUrls = Array.isArray(parsed?.selectedUrls) ? parsed.selectedUrls : [];
+    const selected = selectedUrls
+      .map((url) => topCandidates.find((candidate) => candidate.sourceUrl === url))
+      .filter(Boolean);
 
-    return topCandidates.find((candidate) => candidate.sourceUrl === parsed.selectedUrl) || null;
+    return uniqueBy(selected, (candidate) => candidate.sourceUrl).slice(0, maxItems);
   }
 
-  async buildNewsPost({ candidate, persona, channelId, runtimeConfig }) {
+  async writeDigestItems(candidates) {
     if (!hasLlmConfig()) {
-      return fallbackComment(candidate);
+      return fallbackDigestItems(candidates);
     }
-
-    const memories = await this.memoryRepository.getMemories();
-    const recentMessages = await this.messageRepository.listRecentMessagesByChannel(
-      channelId,
-      runtimeConfig.messageHistoryLimit
-    );
-    const personaContext = this.personaEngine.buildPersonaContext(persona, memories, channelId, recentMessages);
-    const memoryBlock = [
-      ...personaContext.memories.serverProfile,
-      ...personaContext.memories.personaNotes,
-      ...personaContext.memories.channelNotes,
-      ...personaContext.memories.participantNotes
-    ].join("\n");
-    const responseStyleBlock = (persona.responseStyle || []).join("\n- ");
-    const goodExamplesBlock = (persona.examples?.good || []).join("\n- ");
-    const badExamplesBlock = (persona.examples?.bad || []).join("\n- ");
 
     const result = await createChatCompletionWithFallback({
       primaryModel: this.models.generation,
-      temperature: 0.65,
+      temperature: 0.4,
+      responseFormat: { type: "json_object" },
       messages: [
         {
           role: "system",
-          content: persona.systemPrompt
+          content: [
+            "Você escreve o resumo diário de notícias de IA de uma comunidade de desenvolvedores no Discord, no estilo de uma newsletter técnica brasileira.",
+            "Escreva em português do Brasil, de forma factual, clara e direta, sem opinião.",
+            "Use somente informações presentes no material de cada notícia. Nunca invente números, nomes, datas ou detalhes.",
+            "Retorne apenas JSON válido."
+          ].join(" ")
         },
         {
           role: "user",
           content: [
-            "Escreva uma mensagem curta para Discord sobre uma novidade importante de IA.",
-            "Objetivo: informar sem poluir.",
+            "Para cada notícia abaixo, devolva um item, na mesma ordem.",
+            "Formato: {\"items\":[{\"url\":\"...\",\"shortLabel\":\"...\",\"headline\":\"...\",\"body\":\"...\"}]}",
+            "",
             "Regras:",
-            "- No máximo 2 blocos curtos.",
-            "- Não use travessão.",
-            "- Seja factual e claro.",
-            "- Não coloque sua opinião principal aqui.",
-            "- Termine com a linha exata: Fonte: URL",
-            "- Use a URL fornecida.",
+            "- url: exatamente a url recebida.",
+            "- shortLabel: 2 a 5 palavras, como assunto de newsletter. Exemplos: \"Vite: falha crítica\", \"Fim do VirtualBox?\", \"ChatGPT: automação mais rápida\".",
+            "- headline: uma frase de manchete em português, sem ponto final.",
+            "- body: de 2 a 4 frases explicando o que aconteceu, com números, nomes e detalhes concretos quando o material trouxer. Até 450 caracteres.",
+            "- Se o material for pobre, escreva só 1 ou 2 frases. Não complete com suposições.",
+            "- Não cite a fonte no body: ela é adicionada depois.",
+            "- Sem travessão, sem emojis, sem links no texto.",
             "",
-            `Notícia: ${candidate.title}`,
-            `Resumo: ${candidate.summary || "sem resumo"}`,
-            `Fonte: ${candidate.sourceName}`,
-            `URL: ${candidate.sourceUrl}`,
-            "",
-            `Response style:\n- ${responseStyleBlock || "nenhum"}`,
-            "",
-            `Good examples:\n- ${goodExamplesBlock || "nenhum"}`,
-            "",
-            `Bad examples:\n- ${badExamplesBlock || "nenhum"}`,
-            "",
-            `Memórias relevantes:\n${memoryBlock || "nenhuma"}`,
-            "",
-            `Contexto recente do canal:\n${buildRecentContext(recentMessages) || "nenhum"}`,
-            "",
-            `Limite duro: no máximo ${persona.maxMessageLength || 800} caracteres no texto final.`
+            JSON.stringify({
+              news: candidates.map((candidate) => ({
+                url: candidate.sourceUrl,
+                title: candidate.title,
+                summary: candidate.summary,
+                description: candidate.description,
+                articleText: candidate.articleText
+              }))
+            }, null, 2)
           ].join("\n")
         }
       ]
     });
 
-    const content = result.content.trim();
-    return content.includes("Fonte:") ? content : `${content}\n\nFonte: ${candidate.sourceUrl}`;
+    const parsed = JSON.parse(result.content);
+    const writtenItems = Array.isArray(parsed?.items) ? parsed.items : [];
+
+    return candidates
+      .map((candidate) => {
+        const written = writtenItems.find((item) => item?.url === candidate.sourceUrl);
+
+        if (!written || !written.body) {
+          return null;
+        }
+
+        return {
+          url: candidate.sourceUrl,
+          shortLabel: truncateAgentText(cleanHeadline(written.shortLabel || candidate.title), 60),
+          headline: cleanHeadline(written.headline || candidate.title),
+          body: truncateAgentText(sanitizeAgentText(written.body), 600),
+          siteName: candidate.siteName
+        };
+      })
+      .filter(Boolean);
+  }
+
+  // Builds the digest without sending it: candidates, picks, text and the
+  // Discord messages ready to post.
+  async buildDigest(runtimeConfig, state) {
+    const rawCandidates = await this.fetchCandidates(runtimeConfig);
+    const candidates = filterRelevantCandidates(rawCandidates, runtimeConfig, state);
+    const selected = await this.selectDigestCandidates(candidates, runtimeConfig);
+
+    if (selected.length === 0) {
+      return { candidates, selected, items: [], messages: [] };
+    }
+
+    const detailedCandidates = await Promise.all(
+      selected.map(async (candidate) => ({
+        ...candidate,
+        ...(await fetchArticleDetails(candidate))
+      }))
+    );
+    const items = await this.writeDigestItems(detailedCandidates);
+    const messages = items.length > 0 ? packBlocksIntoMessages(buildDigestBlocks(items)) : [];
+
+    return { candidates, selected, items, messages };
   }
 
   async publishNews(client, { channelId = null, force = false } = {}) {
@@ -601,9 +734,7 @@ class AiNewsService {
       return false;
     }
 
-    const rawCandidates = await this.fetchCandidates(runtimeConfig);
-    const candidates = filterRelevantCandidates(rawCandidates, runtimeConfig, state);
-    const candidate = await this.selectCandidate(candidates, runtimeConfig);
+    const digest = await this.buildDigest(runtimeConfig, state);
 
     await this.eventRepository.saveEvent({
       type: "ai_news_selection",
@@ -612,41 +743,34 @@ class AiNewsService {
       channelId: channelConfig.channelId,
       mode: "ai_news",
       published: false,
-      reason: candidate ? "candidate_selected" : "no_relevant_candidate",
+      reason: digest.messages.length > 0 ? "digest_ready" : "no_relevant_candidate",
       meta: {
-        candidateCount: candidates.length,
-        selectedUrl: candidate?.sourceUrl || null
+        candidateCount: digest.candidates.length,
+        selectedUrls: digest.selected.map((candidate) => candidate.sourceUrl),
+        writtenCount: digest.items.length
       }
     });
 
-    if (!candidate) {
+    if (digest.messages.length === 0) {
       return false;
     }
 
-    const content = await this.buildNewsPost({
-      candidate,
-      persona,
-      channelId: channelConfig.channelId,
-      runtimeConfig
-    });
-    const published = await this.sendMessage(discordChannel, content.trim(), {
-      maxLength: persona.maxMessageLength
-    });
+    for (const content of digest.messages) {
+      const published = await discordChannel.send({
+        content,
+        allowedMentions: { parse: [] }
+      });
 
-    this.logger.info("AI news primary post published", {
-      messageId: published.id,
-      channelId: published.channelId,
-      guildId: published.guildId,
-      channelType: published.channel?.type || null,
-      sourceUrl: candidate.sourceUrl
-    });
+      await this.messageIngestionService.ingestAgentMessage({
+        discordMessage: published,
+        agentKey: persona.key,
+        replyToMessageId: null,
+        mode: "ai_news"
+      });
+    }
 
-    await this.messageIngestionService.ingestAgentMessage({
-      discordMessage: published,
-      agentKey: persona.key,
-      replyToMessageId: null,
-      mode: "ai_news"
-    });
+    const sourceUrls = digest.items.map((item) => item.url);
+
     await this.stateRepository.recordPublishedMessage({
       agentKey: persona.key,
       channelId: channelConfig.channelId,
@@ -655,7 +779,7 @@ class AiNewsService {
     await this.stateRepository.recordAiNewsPublished({
       agentKey: persona.key,
       channelId: channelConfig.channelId,
-      sourceUrl: candidate.sourceUrl
+      sourceUrls
     });
     await this.eventRepository.saveEvent({
       type: "ai_news_published",
@@ -664,18 +788,21 @@ class AiNewsService {
       channelId: channelConfig.channelId,
       mode: "ai_news",
       published: true,
-      reason: candidate.sourceId,
+      reason: "digest",
       meta: {
-        sourceName: candidate.sourceName,
-        sourceUrl: candidate.sourceUrl,
-        title: candidate.title
+        messageCount: digest.messages.length,
+        items: digest.items.map((item) => ({
+          siteName: item.siteName,
+          url: item.url,
+          headline: item.headline
+        }))
       }
     });
 
-    this.logger.info("AI news published", {
+    this.logger.info("AI news digest published", {
       channelId: channelConfig.channelId,
-      sourceName: candidate.sourceName,
-      sourceUrl: candidate.sourceUrl
+      itemCount: digest.items.length,
+      messageCount: digest.messages.length
     });
 
     return true;

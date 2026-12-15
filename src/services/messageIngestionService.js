@@ -21,6 +21,7 @@ class MessageIngestionService {
       await this.memoryRepository.updateParticipantProfile({
         authorId: message.author.id,
         authorName: message.author.username,
+        displayName: message.member?.displayName || message.author.globalName || null,
         channelId: message.channelId,
         content: message.content,
         createdAt: message.createdAt.toISOString(),

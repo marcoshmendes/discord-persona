@@ -44,6 +44,27 @@ function currentHourInTimezone(timezone, date = new Date()) {
   return Number(formatter.format(date));
 }
 
+function msUntilDailyTime({ hour, minute = 0 }, timezone, date = new Date()) {
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    timeZone: timezone,
+    hour: "numeric",
+    minute: "numeric",
+    second: "numeric",
+    hourCycle: "h23"
+  });
+  const parts = formatter.formatToParts(date);
+  const partValue = (type) => Number(parts.find((part) => part.type === type).value);
+  const secondsNow = partValue("hour") * 3600 + partValue("minute") * 60 + partValue("second");
+  const secondsTarget = hour * 3600 + minute * 60;
+  let secondsUntil = secondsTarget - secondsNow;
+
+  if (secondsUntil <= 0) {
+    secondsUntil += 24 * 3600;
+  }
+
+  return secondsUntil * 1000;
+}
+
 function isHourWithinWindow(hour, start, end) {
   if (![hour, start, end].every(Number.isInteger)) {
     return true;
@@ -68,5 +89,6 @@ module.exports = {
   weekKey,
   minutesSince,
   currentHourInTimezone,
+  msUntilDailyTime,
   isHourWithinWindow
 };

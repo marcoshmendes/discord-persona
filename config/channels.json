@@ -17,10 +17,10 @@
       "label": "ia",
       "allowObservation": true,
       "allowMentions": true,
-      "allowSpontaneous": true,
-      "allowReactions": true,
+      "allowSpontaneous": false,
+      "allowReactions": false,
       "allowAiNews": true,
-      "allowWeeklyPoll": true,
+      "allowWeeklyPoll": false,
       "cooldownMinutes": 90,
       "maxSpontaneousPerDay": 2
     }

@@ -1,6 +1,6 @@
 const { discord, openRouter } = require("./config/env");
 const logger = require("./utils/logger");
-const { sleep, minutesToMs } = require("./utils/time");
+const { sleep, minutesToMs, msUntilDailyTime } = require("./utils/time");
 const { randomBetween } = require("./utils/random");
 const runtimeRepository = require("./repositories/runtimeRepository");
 const channelRepository = require("./repositories/channelRepository");
@@ -22,7 +22,10 @@ const { ReactionService } = require("./services/reactionService");
 const { WeeklyPollService } = require("./services/weeklyPollService");
 const { IntroductionService } = require("./services/introductionService");
 const { AiNewsService } = require("./services/aiNewsService");
+const { PeopleMemoryService } = require("./services/peopleMemoryService");
 const { createDiscordClient } = require("./discord/client");
+
+const PEOPLE_MEMORY_FIRST_RUN_DELAY_MINUTES = 1;
 
 function assertDiscordConfig() {
   if (!discord.token || !discord.clientId || !discord.guildId) {
@@ -74,16 +77,50 @@ async function startWeeklyPollLoop(client, weeklyPollService) {
   }
 }
 
+// First run soon after boot (catches up on everything not read yet), then
+// every peopleMemory.checkIntervalMinutes.
+async function startPeopleMemoryLoop(peopleMemoryService) {
+  let delayMinutes = PEOPLE_MEMORY_FIRST_RUN_DELAY_MINUTES;
+
+  while (true) {
+    await sleep(minutesToMs(delayMinutes));
+
+    try {
+      await peopleMemoryService.runCycle();
+    } catch (error) {
+      logger.error("People memory cycle failed", {
+        error: error.message
+      });
+    }
+
+    const runtimeConfig = await runtimeRepository.getRuntimeConfig();
+    delayMinutes = runtimeConfig.peopleMemory?.checkIntervalMinutes || 180;
+  }
+}
+
+// With aiNews.dailyTime set, the news goes out once a day at that time
+// (in runtime.timezone). Without it, the old fixed-interval check applies.
+function nextAiNewsDelayMs(runtimeConfig) {
+  const dailyTime = runtimeConfig.aiNews?.dailyTime;
+
+  if (dailyTime && Number.isInteger(dailyTime.hour)) {
+    return msUntilDailyTime(dailyTime, runtimeConfig.timezone || "UTC");
+  }
+
+  return minutesToMs(runtimeConfig.aiNews?.checkIntervalMinutes || 360);
+}
+
 async function startAiNewsLoop(client, aiNewsService) {
   while (true) {
     const runtimeConfig = await runtimeRepository.getRuntimeConfig();
-    const delayMinutes = runtimeConfig.aiNews?.checkIntervalMinutes || 360;
+    const delayMs = nextAiNewsDelayMs(runtimeConfig);
 
     logger.info("Next AI news check scheduled", {
-      delayMinutes
+      delayMinutes: Math.round(delayMs / 60000),
+      runsAt: new Date(Date.now() + delayMs).toISOString()
     });
 
-    await sleep(minutesToMs(delayMinutes));
+    await sleep(delayMs);
 
     try {
       await aiNewsService.runCycle(client);
@@ -191,6 +228,18 @@ async function main() {
     }
   });
 
+  const peopleMemoryService = new PeopleMemoryService({
+    runtimeRepository,
+    memoryRepository,
+    messageRepository,
+    stateRepository,
+    eventRepository,
+    logger,
+    models: {
+      generation: openRouter.generationModel
+    }
+  });
+
   const deps = {
     logger,
     client: null,
@@ -224,7 +273,8 @@ async function main() {
   await Promise.all([
     startSpontaneousLoop(client, spontaneousAgentService),
     startWeeklyPollLoop(client, weeklyPollService),
-    startAiNewsLoop(client, aiNewsService)
+    startAiNewsLoop(client, aiNewsService),
+    startPeopleMemoryLoop(peopleMemoryService)
   ]);
 }
 

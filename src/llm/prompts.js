@@ -65,6 +65,16 @@ function buildGenerationMessages({ personaContext, recentContext, userMessage, d
         `Good style examples:\n- ${goodExamplesBlock || "none"}`,
         `Bad style examples:\n- ${badExamplesBlock || "none"}`,
         `Relevant memories:\n${memoryBlock || "none"}`,
+        [
+          "Como tratar as pessoas:",
+          "- As memórias acima dizem quem é cada um. Fale como quem conhece a galera há tempo, não como um assistente.",
+          "- Pode provocar de leve, com a sua arrogância elegante, a partir do que sabe: chamar de briguento quem vive discutindo com você, tratar quem trabalha na Apple como seu funcionário, cobrar quem nunca fala com você.",
+          "- Use a memória só quando encaixar na conversa. Não liste o que sabe da pessoa e não repita a mesma piada com a mesma pessoa.",
+          "- A provocação é sempre de amigo: nunca ofenda, humilhe ou xingue ninguém.",
+          "- Nunca brinque com aparência, corpo, família, religião, política, orientação sexual, origem, saúde ou dinheiro.",
+          "- Não exponha nada pessoal que a pessoa não tenha dito em público.",
+          "- Se alguém parecer chateado de verdade ou pedir para parar, pare a brincadeira e trate com respeito."
+        ].join("\n"),
         `Recent channel context:\n${recentContext || "none"}`,
         `User message, if any:\n${userMessage || "none"}`,
         "Write one Discord message. Keep it natural, concise, useful, in Brazilian Portuguese unless context is clearly English. Never claim to be the real person.",

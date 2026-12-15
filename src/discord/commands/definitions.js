@@ -25,7 +25,28 @@ const commandBuilders = [
     .setDescription("Publica apresentação da persona ativa no canal de introductions"),
   new SlashCommandBuilder()
     .setName("agent-news")
-    .setDescription("Busca e publica manualmente uma notícia relevante de IA no canal atual"),
+    .setDescription("Publica agora o resumo de notícias de IA no canal atual"),
+  new SlashCommandBuilder()
+    .setName("agent-profile")
+    .setDescription("Mostra o que o Steve sabe de uma pessoa")
+    .addUserOption((option) =>
+      option.setName("pessoa").setDescription("Quem").setRequired(true)
+    ),
+  new SlashCommandBuilder()
+    .setName("agent-remember")
+    .setDescription("Ensina ao Steve um fato sobre uma pessoa")
+    .addUserOption((option) =>
+      option.setName("pessoa").setDescription("Quem").setRequired(true)
+    )
+    .addStringOption((option) =>
+      option.setName("nota").setDescription("O que ele deve saber").setRequired(true).setMaxLength(200)
+    ),
+  new SlashCommandBuilder()
+    .setName("agent-forget")
+    .setDescription("Apaga o que o Steve aprendeu sobre uma pessoa")
+    .addUserOption((option) =>
+      option.setName("pessoa").setDescription("Quem").setRequired(true)
+    ),
   new SlashCommandBuilder()
     .setName("agent-silence")
     .setDescription("Silencia uma persona por minutos")

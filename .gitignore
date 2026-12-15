@@ -4,6 +4,7 @@ node_modules/
 data/messages.jsonl
 data/agent-events.jsonl
 data/state.json
+data/memories.json
 TECHNICAL_GUIDE.md
 approach.md
 discord-social-ai-agents.md

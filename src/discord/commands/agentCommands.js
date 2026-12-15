@@ -2,6 +2,36 @@ const fs = require("fs/promises");
 const path = require("path");
 const { paths } = require("../../config/env");
 
+const DISCORD_MESSAGE_LIMIT = 1900;
+
+function memberDisplayName(interaction, optionName) {
+  const member = interaction.options.getMember(optionName);
+  const user = interaction.options.getUser(optionName, true);
+  return member?.displayName || user.globalName || user.username;
+}
+
+function formatProfileForOwner(profile, displayName) {
+  if (!profile) {
+    return `Não sei nada de ${displayName} ainda.`;
+  }
+
+  const ownerNotes = (profile.ownerNotes || []).map((note) => `- ${note.text}`);
+  const traits = (profile.traits || []).map((trait) => `- ${trait}`);
+  const lines = [
+    `**${displayName}** (@${profile.authorName})`,
+    `Mensagens: ${profile.messageCount || 0}, falou com o Steve: ${profile.mentionedAgentCount || 0} vezes, visto pela última vez: ${String(profile.lastSeenAt || "-").slice(0, 10)}`,
+    "",
+    "**Notas suas**",
+    ownerNotes.length > 0 ? ownerNotes.join("\n") : "- nenhuma",
+    "",
+    "**O que ele percebeu nas conversas**",
+    traits.length > 0 ? traits.join("\n") : "- nada ainda"
+  ];
+  const content = lines.join("\n");
+
+  return content.length > DISCORD_MESSAGE_LIMIT ? `${content.slice(0, DISCORD_MESSAGE_LIMIT)}...` : content;
+}
+
 async function getDefaultPersonaKey(personaRepository) {
   const personas = await personaRepository.listPersonas();
   const enabled = personas.filter((persona) => persona.enabled);
@@ -158,9 +188,54 @@ async function handleAgentCommand(interaction, deps) {
     return;
   }
 
+  if (commandName === "agent-profile") {
+    const user = interaction.options.getUser("pessoa", true);
+    const memories = await deps.memoryRepository.getMemories();
+    const profile = memories.participant_profiles?.[user.id];
+
+    await interaction.reply({
+      content: formatProfileForOwner(profile, memberDisplayName(interaction, "pessoa")),
+      ephemeral: true
+    });
+    return;
+  }
+
+  if (commandName === "agent-remember") {
+    const user = interaction.options.getUser("pessoa", true);
+    const text = interaction.options.getString("nota", true).trim();
+    const displayName = memberDisplayName(interaction, "pessoa");
+
+    await deps.memoryRepository.addOwnerNote({
+      authorId: user.id,
+      authorName: user.username,
+      displayName,
+      text,
+      createdAt: new Date().toISOString()
+    });
+    await interaction.reply({
+      content: `Anotado sobre ${displayName}: ${text}`,
+      ephemeral: true
+    });
+    return;
+  }
+
+  if (commandName === "agent-forget") {
+    const user = interaction.options.getUser("pessoa", true);
+    const displayName = memberDisplayName(interaction, "pessoa");
+    const forgotten = await deps.memoryRepository.forgetParticipant(user.id);
+
+    await interaction.reply({
+      content: forgotten
+        ? `Esqueci o que tinha aprendido sobre ${displayName}.`
+        : `Não tinha nada guardado sobre ${displayName}.`,
+      ephemeral: true
+    });
+    return;
+  }
+
   if (commandName === "agent-news") {
     await interaction.reply({
-      content: "Buscando uma notícia relevante de IA para este canal.",
+      content: "Montando o resumo de notícias de IA para este canal.",
       ephemeral: true
     });
 
@@ -177,7 +252,7 @@ async function handleAgentCommand(interaction, deps) {
     }
 
     await interaction.followUp({
-      content: "Notícia publicada neste canal.",
+      content: "Resumo publicado neste canal.",
       ephemeral: true
     });
   }

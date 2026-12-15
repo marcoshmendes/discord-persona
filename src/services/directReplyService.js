@@ -62,11 +62,18 @@ class DirectReplyService {
   }) {
     const recentMessages = await this.messageRepository.listRecentMessagesByChannel(message.channelId, 30);
     const memories = await this.memoryRepository.getMemories();
+    const mentionedUserIds = [...(message.mentions?.users?.keys() || [])]
+      .filter((userId) => userId !== message.client?.user?.id);
     const personaContext = this.personaEngine.buildPersonaContext(
       persona,
       memories,
       message.channelId,
-      recentMessages
+      recentMessages,
+      {
+        speakerId: message.author.id,
+        mentionedUserIds,
+        messageText: message.content
+      }
     );
     const recentContext = recentMessages
       .map((entry) => `${entry.authorName || entry.agentKey}: ${entry.content}`)

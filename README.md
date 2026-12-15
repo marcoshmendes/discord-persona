@@ -101,6 +101,18 @@ Campos principais:
 - `weights`
 - `systemPrompt`
 
+## Comportamento atual
+
+- Resumo diário de notícias de IA às 14h (`aiNews.dailyTime`, fuso `timezone`): de 1 a 5 notícias, em formato de newsletter, links no fim sem prévia.
+- Responde só quando falam com ele: menção, resposta a mensagem dele ou "@Steve" no texto.
+- Fala espontânea, enquete semanal, resposta sem ser chamado e reações estão desligadas em `config/channels.json` e `config/runtime.json`. O código continua lá.
+
+## Memória das pessoas
+
+`PeopleMemoryService` lê as mensagens novas a cada `peopleMemory.checkIntervalMinutes` e anota características de cada pessoa em `data/memories.json` (`participant_profiles[id].traits`). O prompt diz o que nunca guardar (saúde, religião, política, dinheiro, carreira delicada, contatos etc.).
+
+`data/memories.json` fica só no servidor: está no `.gitignore` e o deploy guarda e devolve o arquivo.
+
 ## Comandos admin
 
 - `/agent-status`
@@ -108,6 +120,10 @@ Campos principais:
 - `/agent-disable`
 - `/agent-silence`
 - `/agent-speak`
+- `/agent-news`: publica o resumo de notícias agora (conta como o resumo do dia)
+- `/agent-profile pessoa`: mostra o que o Steve sabe da pessoa
+- `/agent-remember pessoa nota`: ensina um fato sobre a pessoa
+- `/agent-forget pessoa`: apaga o que ele aprendeu sobre a pessoa
 
 Restrição:
 - dono do server

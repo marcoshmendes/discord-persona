@@ -27,10 +27,21 @@ jobs:
           ssh -i ~/.ssh/id_rsa marcos@77.42.77.229 '
             set -e
             cd /home/marcos/discord-persona
+            # The bot writes data/memories.json while it runs; keep that
+            # live copy instead of resetting it to the one in git.
+            memories_backup="$HOME/discord-persona-memories.backup.json"
+            has_memories_backup=false
+            if [ -f data/memories.json ]; then
+              cp data/memories.json "$memories_backup"
+              has_memories_backup=true
+            fi
             git fetch origin main
             git checkout main
             git reset --hard origin/main
             git clean -fd
+            if [ "$has_memories_backup" = true ]; then
+              cp "$memories_backup" data/memories.json
+            fi
             npm ci --omit=dev
             if pm2 describe discord-persona >/dev/null 2>&1; then
               pm2 restart discord-persona --update-env

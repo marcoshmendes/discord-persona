@@ -67,15 +67,8 @@ async function saveMemories(memories) {
   await writeJson(paths.memoriesFile, memories);
 }
 
-async function updateParticipantProfile({ authorId, authorName, channelId, content, createdAt, mentionedAgentKeys = [] }) {
-  if (!authorId || !authorName || !content) {
-    return null;
-  }
-
-  const memories = await getMemories();
-  memories.participant_profiles ||= {};
-
-  const profile = memories.participant_profiles[authorId] || {
+function emptyProfile({ authorId, authorName, createdAt }) {
+  return {
     authorId,
     authorName,
     firstSeenAt: createdAt,
@@ -87,8 +80,22 @@ async function updateParticipantProfile({ authorId, authorName, channelId, conte
     keywordCounts: {},
     channels: {}
   };
+}
+
+async function updateParticipantProfile({ authorId, authorName, displayName = null, channelId, content, createdAt, mentionedAgentKeys = [] }) {
+  if (!authorId || !authorName || !content) {
+    return null;
+  }
+
+  const memories = await getMemories();
+  memories.participant_profiles ||= {};
+
+  const profile = memories.participant_profiles[authorId] || emptyProfile({ authorId, authorName, createdAt });
 
   profile.authorName = authorName;
+  if (displayName) {
+    profile.displayName = displayName;
+  }
   profile.lastSeenAt = createdAt;
   profile.messageCount += 1;
   profile.totalWords += String(content).trim().split(/\s+/).filter(Boolean).length;
@@ -119,8 +126,65 @@ async function updateParticipantProfile({ authorId, authorName, channelId, conte
   return profile;
 }
 
+// Traits are what Steve learned from the conversations; the people memory
+// cycle rewrites the whole list each time it reads new messages about someone.
+async function applyParticipantTraits(updates, updatedAt) {
+  const memories = await getMemories();
+  memories.participant_profiles ||= {};
+
+  for (const update of updates) {
+    const profile = memories.participant_profiles[update.authorId]
+      || emptyProfile({ authorId: update.authorId, authorName: update.authorName, createdAt: updatedAt });
+
+    profile.traits = update.traits;
+    profile.traitsUpdatedAt = updatedAt;
+    memories.participant_profiles[update.authorId] = profile;
+  }
+
+  await saveMemories(memories);
+}
+
+// Owner notes are facts the server owner told Steve directly (/agent-remember).
+// The trait cycle never removes them.
+async function addOwnerNote({ authorId, authorName, displayName = null, text, createdAt }) {
+  const memories = await getMemories();
+  memories.participant_profiles ||= {};
+
+  const profile = memories.participant_profiles[authorId] || emptyProfile({ authorId, authorName, createdAt });
+
+  if (displayName) {
+    profile.displayName = displayName;
+  }
+
+  profile.ownerNotes = [...(profile.ownerNotes || []), { text, createdAt }].slice(-10);
+  memories.participant_profiles[authorId] = profile;
+
+  await saveMemories(memories);
+  return profile;
+}
+
+async function forgetParticipant(authorId) {
+  const memories = await getMemories();
+  const profile = memories.participant_profiles?.[authorId];
+
+  if (!profile) {
+    return false;
+  }
+
+  delete profile.traits;
+  delete profile.traitsUpdatedAt;
+  delete profile.ownerNotes;
+  profile.keywordCounts = {};
+
+  await saveMemories(memories);
+  return true;
+}
+
 module.exports = {
   getMemories,
   saveMemories,
-  updateParticipantProfile
+  updateParticipantProfile,
+  applyParticipantTraits,
+  addOwnerNote,
+  forgetParticipant
 };

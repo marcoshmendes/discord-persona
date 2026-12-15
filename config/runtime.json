@@ -13,13 +13,13 @@
     "end": 1
   },
   "socialReactions": {
-    "enabled": true,
+    "enabled": false,
     "probability": 0.3,
     "messageProbability": 0.18,
     "reactionProbability": 0.25
   },
   "ambientReplies": {
-    "enabled": true,
+    "enabled": false,
     "probability": 0.12
   },
   "hotConversation": {
@@ -32,16 +32,29 @@
   },
   "aiNews": {
     "enabled": true,
+    "dailyTime": {
+      "hour": 14,
+      "minute": 0
+    },
     "checkIntervalMinutes": 360,
     "maxPostsPerDay": 1,
     "maxAgeHours": 48,
+    "maxItems": 5,
     "maxCandidatesPerSource": 5,
-    "selectionCandidateLimit": 6,
+    "selectionCandidateLimit": 15,
     "minimumScore": 85,
     "hackerNewsScanLimit": 30
   },
-  "weeklyPoll": {
+  "peopleMemory": {
     "enabled": true,
+    "checkIntervalMinutes": 180,
+    "minNewHumanMessages": 5,
+    "batchSize": 250,
+    "maxTraitsPerPerson": 10,
+    "channelIds": []
+  },
+  "weeklyPoll": {
+    "enabled": false,
     "checkIntervalMinutes": 180,
     "dayOfWeek": 1,
     "hour": 11,

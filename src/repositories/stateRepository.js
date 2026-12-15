@@ -130,7 +130,9 @@ async function recordWeeklyPollPublished({ agentKey, channelId }) {
   });
 }
 
-async function recordAiNewsPublished({ agentKey, channelId, sourceUrl }) {
+// One call per digest: the day counts one post, and every story URL is
+// remembered so it never comes back in a later digest.
+async function recordAiNewsPublished({ agentKey, channelId, sourceUrls = [] }) {
   return updateState((state) => {
     const now = isoNow();
     const today = dateKey();
@@ -141,7 +143,7 @@ async function recordAiNewsPublished({ agentKey, channelId, sourceUrl }) {
     state.global.aiNewsPostsByDate[today] ||= 0;
     state.global.aiNewsPostsByDate[today] += 1;
     state.global.lastAiNewsPublishedAt = now;
-    state.global.postedAiNewsUrls = [...state.global.postedAiNewsUrls, sourceUrl]
+    state.global.postedAiNewsUrls = [...state.global.postedAiNewsUrls, ...sourceUrls]
       .filter(Boolean)
       .slice(-200);
 
