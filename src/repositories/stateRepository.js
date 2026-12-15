@@ -64,6 +64,7 @@ function ensureAgentChannelState(state, agentKey, channelId) {
   state.channels[channelId].spontaneousCountsByDate ||= {};
   state.channels[channelId].ambientReplyCountsByDate ||= {};
   state.channels[channelId].aiNewsCountsByDate ||= {};
+  state.channels[channelId].postedAiNewsUrls ||= [];
   state.channels[channelId].lastWeeklyPollAt ||= null;
   state.channels[channelId].lastWeeklyPollWeekKey ||= null;
 
@@ -141,26 +142,23 @@ async function recordWeeklyPollPublished({ agentKey, channelId }) {
   });
 }
 
-// One call per digest: the day counts one post, and every story URL is
-// remembered so it never comes back in a later digest.
+// One call per digest. Every story URL is remembered in the channel it was
+// posted in, so it never comes back in a later digest of that channel. The
+// daily count is channel.aiNewsCountsByDate, kept by recordPublishedMessage.
+// state.global.postedAiNewsUrls and aiNewsPostsByDate are the old global
+// records, no longer written.
 async function recordAiNewsPublished({ agentKey, channelId, sourceUrls = [] }) {
   return updateState((state) => {
     const now = isoNow();
-    const today = dateKey();
     const { agentChannel, channel } = ensureAgentChannelState(state, agentKey, channelId);
 
-    state.global.aiNewsPostsByDate ||= {};
-    state.global.postedAiNewsUrls ||= [];
-    state.global.aiNewsPostsByDate[today] ||= 0;
-    state.global.aiNewsPostsByDate[today] += 1;
     state.global.lastAiNewsPublishedAt = now;
-    state.global.postedAiNewsUrls = [...state.global.postedAiNewsUrls, ...sourceUrls]
+    channel.postedAiNewsUrls = [...channel.postedAiNewsUrls, ...sourceUrls]
       .filter(Boolean)
       .slice(-200);
 
     agentChannel.lastSpokeAt = now;
     channel.lastAnyAgentMessageAt = now;
-    channel.aiNewsCountsByDate[today] ||= 0;
 
     return state;
   });

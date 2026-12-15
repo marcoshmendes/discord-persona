@@ -395,9 +395,18 @@ async function fetchHackerNewsCandidates(source, limit = 30) {
   return candidates;
 }
 
-function filterRelevantCandidates(candidates, runtimeConfig, state) {
+// URLs already posted in this channel. A test in another channel never
+// blocks a story here. The old global list (from before the lists were per
+// channel) only ever held posts of the news channel, so it counts there only.
+function postedUrlsForChannel(state, channelConfig) {
+  const channelUrls = state.channels?.[channelConfig.channelId]?.postedAiNewsUrls || [];
+  const legacyUrls = channelConfig.allowAiNews ? (state.global?.postedAiNewsUrls || []) : [];
+  return [...legacyUrls, ...channelUrls];
+}
+
+function filterRelevantCandidates(candidates, runtimeConfig, postedUrlList) {
   const maxAgeHours = runtimeConfig.aiNews?.maxAgeHours || 48;
-  const postedUrls = new Set((state.global?.postedAiNewsUrls || []).map(normalizeNewsUrl));
+  const postedUrls = new Set(postedUrlList.map(normalizeNewsUrl));
 
   return uniqueBy(candidates, (item) => normalizeNewsUrl(item.sourceUrl))
     .filter((item) => item.sourceUrl && item.title)
@@ -546,12 +555,13 @@ class AiNewsService {
     return allCandidates;
   }
 
-  // Stories posted in the last aiNews.recentStoriesDays days, so the picker
-  // can skip the same news when it comes back under another link.
-  async listRecentStories(runtimeConfig) {
+  // Stories posted in this channel in the last aiNews.recentStoriesDays days,
+  // so the picker can skip the same news when it comes back under another link.
+  async listRecentStories(runtimeConfig, channelId) {
     const days = runtimeConfig.aiNews?.recentStoriesDays || 7;
     const since = new Date(Date.now() - days * DAY_MS).toISOString();
-    const events = await this.eventRepository.listEventsSince("ai_news_published", since);
+    const events = (await this.eventRepository.listEventsSince("ai_news_published", since))
+      .filter((event) => event.channelId === channelId);
 
     return events.flatMap((event) => {
       const postedAt = event.createdAt.slice(0, 10);
@@ -707,10 +717,10 @@ class AiNewsService {
 
   // Builds the digest without sending it: candidates, picks, text and the
   // Discord messages ready to post.
-  async buildDigest(runtimeConfig, state) {
+  async buildDigest(runtimeConfig, state, channelConfig) {
     const rawCandidates = await this.fetchCandidates(runtimeConfig);
-    const candidates = filterRelevantCandidates(rawCandidates, runtimeConfig, state);
-    const recentStories = await this.listRecentStories(runtimeConfig);
+    const candidates = filterRelevantCandidates(rawCandidates, runtimeConfig, postedUrlsForChannel(state, channelConfig));
+    const recentStories = await this.listRecentStories(runtimeConfig, channelConfig.channelId);
     const selected = await this.selectDigestCandidates(candidates, runtimeConfig, recentStories);
 
     if (selected.length === 0) {
@@ -739,13 +749,6 @@ class AiNewsService {
     await this.stateRepository.setLastAiNewsCheck();
 
     const state = await this.stateRepository.getState();
-    const today = new Date().toISOString().slice(0, 10);
-    const maxPostsPerDay = runtimeConfig.aiNews?.maxPostsPerDay || 1;
-
-    if (!force && (state.global?.aiNewsPostsByDate?.[today] || 0) >= maxPostsPerDay) {
-      return false;
-    }
-
     const channels = await this.channelRepository.listChannels();
     const channelConfig = channelId
       ? channels.find((channel) => channel.channelId === channelId)
@@ -756,13 +759,23 @@ class AiNewsService {
       return false;
     }
 
+    // The daily limit counts per channel: a manual test elsewhere does not
+    // use up the news channel's digest of the day.
+    const today = new Date().toISOString().slice(0, 10);
+    const maxPostsPerDay = runtimeConfig.aiNews?.maxPostsPerDay || 1;
+    const postsToday = state.channels?.[channelConfig.channelId]?.aiNewsCountsByDate?.[today] || 0;
+
+    if (!force && postsToday >= maxPostsPerDay) {
+      return false;
+    }
+
     const discordChannel = await client.channels.fetch(channelConfig.channelId).catch(() => null);
 
     if (!discordChannel || !discordChannel.isTextBased()) {
       return false;
     }
 
-    const digest = await this.buildDigest(runtimeConfig, state);
+    const digest = await this.buildDigest(runtimeConfig, state, channelConfig);
 
     await this.eventRepository.saveEvent({
       type: "ai_news_selection",
