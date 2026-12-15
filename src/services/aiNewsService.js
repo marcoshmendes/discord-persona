@@ -474,24 +474,23 @@ function cleanHeadline(text) {
   return sanitizeAgentText(text).replace(/[\s:.;,]+$/, "");
 }
 
-// Newsletter layout: name and subject line, then one bold-headline paragraph
-// per story with its link right below, wrapped in <> so Discord shows no
-// preview card.
-function buildDigestBlocks(items) {
-  const subject = `## ${DIGEST_TITLE}\n### ${items.map((item) => item.shortLabel).join(" / ")}`;
+// Newsletter layout: name and Steve's opening line, then one bold-headline
+// paragraph per story with its link right below, wrapped in <> so Discord
+// shows no preview card.
+function buildDigestBlocks(items, opening) {
+  const header = opening ? `## ${DIGEST_TITLE}\n${opening}` : `## ${DIGEST_TITLE}`;
   const storyBlocks = items.map((item) => {
     const body = endWithPeriod(item.body);
     return `**${item.headline}:** ${body} As informações são do site ${item.siteName}.\n<${item.url}>`;
   });
 
-  return [subject, ...storyBlocks];
+  return [header, ...storyBlocks];
 }
 
 function fallbackDigestItems(candidates) {
   return candidates.map((candidate) => ({
     url: candidate.sourceUrl,
     sourceTitle: candidate.title,
-    shortLabel: truncateAgentText(cleanHeadline(candidate.title), 40),
     headline: cleanHeadline(candidate.title),
     body: truncateAgentText(sanitizeAgentText(candidate.description || candidate.summary || "Sem resumo disponível"), 450),
     siteName: candidate.siteName
@@ -667,11 +666,10 @@ class AiNewsService {
           role: "user",
           content: [
             "Para cada notícia abaixo, devolva um item, na mesma ordem.",
-            "Formato: {\"items\":[{\"url\":\"...\",\"shortLabel\":\"...\",\"headline\":\"...\",\"body\":\"...\"}]}",
+            "Formato: {\"items\":[{\"url\":\"...\",\"headline\":\"...\",\"body\":\"...\"}]}",
             "",
             "Regras:",
             "- url: exatamente a url recebida.",
-            "- shortLabel: 2 a 5 palavras, como assunto de newsletter. Exemplos: \"Vite: falha crítica\", \"Fim do VirtualBox?\", \"ChatGPT: automação mais rápida\".",
             "- headline: uma frase de manchete em português, sem ponto final.",
             "- body: de 2 a 4 frases explicando o que aconteceu, com números, nomes e detalhes concretos quando o material trouxer. Até 450 caracteres.",
             "- Se o material for pobre, escreva só 1 ou 2 frases. Não complete com suposições.",
@@ -706,7 +704,6 @@ class AiNewsService {
         return {
           url: candidate.sourceUrl,
           sourceTitle: candidate.title,
-          shortLabel: truncateAgentText(cleanHeadline(written.shortLabel || candidate.title), 60),
           headline: cleanHeadline(written.headline || candidate.title),
           body: truncateAgentText(sanitizeAgentText(written.body), 600),
           siteName: candidate.siteName
@@ -717,7 +714,49 @@ class AiNewsService {
 
   // Builds the digest without sending it: candidates, picks, text and the
   // Discord messages ready to post.
-  async buildDigest(runtimeConfig, state, channelConfig) {
+  // One or two lines in Steve's own voice on the day's news. Written apart
+  // from the stories, which stay factual. Without it the digest just has
+  // no opening.
+  async writeOpening(items, persona) {
+    if (!hasLlmConfig() || !persona?.systemPrompt) {
+      return null;
+    }
+
+    try {
+      const result = await createChatCompletionWithFallback({
+        primaryModel: this.models.generation,
+        temperature: 0.9,
+        messages: [
+          {
+            role: "system",
+            content: persona.systemPrompt
+          },
+          {
+            role: "user",
+            content: [
+              "Escreva a abertura do Steve Letter de hoje, o resumo diário de notícias de IA que você posta no Discord.",
+              "É a sua visão sobre o conjunto das notícias abaixo, em 1 ou 2 linhas curtas, no seu jeito: arrogante, elegante, bem-humorado.",
+              "Exemplos do tom: \"Hoje a bruxa tá solta no mundo sec.\" / \"Lá vem pedrada, segura!\"",
+              "Não repita as manchetes, não resuma as notícias uma por uma, não use travessão, emoji nem hashtag. Até 200 caracteres.",
+              "Responda só com a abertura.",
+              "",
+              items.map((item) => `- ${item.headline}`).join("\n")
+            ].join("\n")
+          }
+        ]
+      });
+      const opening = sanitizeAgentText(result.content).replace(/^["“]|["”]$/g, "").trim();
+
+      return opening ? truncateAgentText(opening, 240) : null;
+    } catch (error) {
+      this.logger.warn("Digest opening failed", {
+        error: error.message
+      });
+      return null;
+    }
+  }
+
+  async buildDigest(runtimeConfig, state, channelConfig, persona) {
     const rawCandidates = await this.fetchCandidates(runtimeConfig);
     const candidates = filterRelevantCandidates(rawCandidates, runtimeConfig, postedUrlsForChannel(state, channelConfig));
     const recentStories = await this.listRecentStories(runtimeConfig, channelConfig.channelId);
@@ -734,9 +773,15 @@ class AiNewsService {
       }))
     );
     const items = await this.writeDigestItems(detailedCandidates);
-    const messages = items.length > 0 ? packBlocksIntoMessages(buildDigestBlocks(items)) : [];
 
-    return { candidates, selected, items, messages };
+    if (items.length === 0) {
+      return { candidates, selected, items, messages: [] };
+    }
+
+    const opening = await this.writeOpening(items, persona);
+    const messages = packBlocksIntoMessages(buildDigestBlocks(items, opening));
+
+    return { candidates, selected, items, opening, messages };
   }
 
   async publishNews(client, { channelId = null, force = false } = {}) {
@@ -775,7 +820,7 @@ class AiNewsService {
       return false;
     }
 
-    const digest = await this.buildDigest(runtimeConfig, state, channelConfig);
+    const digest = await this.buildDigest(runtimeConfig, state, channelConfig, persona);
 
     await this.eventRepository.saveEvent({
       type: "ai_news_selection",

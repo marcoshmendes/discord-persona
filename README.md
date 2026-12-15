@@ -105,7 +105,7 @@ Campos principais:
 
 ## Comportamento atual
 
-- Resumo diário "Steve Letter" com notícias de IA às 14h (`aiNews.dailyTime`, fuso `timezone`): de 1 a 5 notícias, em formato de newsletter, links no fim sem prévia.
+- Resumo diário "Steve Letter" com notícias de IA às 14h (`aiNews.dailyTime`, fuso `timezone`): abertura de 1 ou 2 linhas na voz do Steve, depois de 1 a 5 notícias em formato de newsletter, cada uma com o link embaixo, sem prévia. Não repete link nem história dos últimos 7 dias do mesmo canal.
 - Responde só quando falam com ele: menção, resposta a mensagem dele ou "@Steve" no texto.
 - Fala espontânea, enquete semanal, resposta sem ser chamado e reações estão desligadas em `config/channels.json` e `config/runtime.json`. O código continua lá.
 
