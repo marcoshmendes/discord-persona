@@ -474,17 +474,17 @@ function cleanHeadline(text) {
   return sanitizeAgentText(text).replace(/[\s:.;,]+$/, "");
 }
 
-// Newsletter layout: name and subject line, one bold-headline paragraph per
-// story, then the links wrapped in <> so Discord shows no preview card.
+// Newsletter layout: name and subject line, then one bold-headline paragraph
+// per story with its link right below, wrapped in <> so Discord shows no
+// preview card.
 function buildDigestBlocks(items) {
   const subject = `## ${DIGEST_TITLE}\n### ${items.map((item) => item.shortLabel).join(" / ")}`;
   const storyBlocks = items.map((item) => {
     const body = endWithPeriod(item.body);
-    return `**${item.headline}:** ${body} As informações são do site ${item.siteName}.`;
+    return `**${item.headline}:** ${body} As informações são do site ${item.siteName}.\n<${item.url}>`;
   });
-  const linkLines = items.map((item) => `- ${item.shortLabel}: <${item.url}>`);
 
-  return [subject, ...storyBlocks, `**Links**\n${linkLines.join("\n")}`];
+  return [subject, ...storyBlocks];
 }
 
 function fallbackDigestItems(candidates) {
