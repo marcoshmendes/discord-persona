@@ -5,6 +5,7 @@ const USER_AGENT = "Mozilla/5.0 (compatible; SteveBot/1.0; +https://example.com)
 const FETCH_TIMEOUT_MS = 15000;
 const ARTICLE_TEXT_LIMIT = 4000;
 const DISCORD_MESSAGE_LIMIT = 1900;
+const DIGEST_TITLE = "Steve Letter";
 const AI_KEYWORDS = [
   "ai",
   "ia",
@@ -442,10 +443,10 @@ function cleanHeadline(text) {
   return sanitizeAgentText(text).replace(/[\s:.;,]+$/, "");
 }
 
-// Newsletter layout: subject line, one bold-headline paragraph per story,
-// then the links wrapped in <> so Discord shows no preview card.
+// Newsletter layout: name and subject line, one bold-headline paragraph per
+// story, then the links wrapped in <> so Discord shows no preview card.
 function buildDigestBlocks(items) {
-  const subject = `### ${items.map((item) => item.shortLabel).join(" / ")}`;
+  const subject = `## ${DIGEST_TITLE}\n### ${items.map((item) => item.shortLabel).join(" / ")}`;
   const storyBlocks = items.map((item) => {
     const body = endWithPeriod(item.body);
     return `**${item.headline}:** ${body} As informações são do site ${item.siteName}.`;
