@@ -24,6 +24,8 @@ module.exports = {
     personasDir: path.join(projectRoot, "data", "personas"),
     channelsConfig: path.join(projectRoot, "config", "channels.json"),
     runtimeConfig: path.join(projectRoot, "config", "runtime.json"),
+    databaseFile: path.join(projectRoot, "data", "steve.db"),
+    // Legacy JSON storage, read once by storage/legacyImport.js.
     memoriesFile: path.join(projectRoot, "data", "memories.json"),
     channelSummariesFile: path.join(projectRoot, "data", "channel-summaries.json"),
     stateFile: path.join(projectRoot, "data", "state.json"),

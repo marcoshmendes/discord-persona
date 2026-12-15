@@ -8,3 +8,6 @@ data/memories.json
 TECHNICAL_GUIDE.md
 approach.md
 discord-social-ai-agents.md
+data/*.db
+data/*.db-wal
+data/*.db-shm

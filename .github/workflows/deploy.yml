@@ -8,6 +8,7 @@ on:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
       - name: Checkout
@@ -24,7 +25,7 @@ jobs:
       - name: Deploy on server
         shell: bash
         run: |
-          ssh -i ~/.ssh/id_rsa marcos@77.42.77.229 '
+          ssh -o ConnectTimeout=20 -i ~/.ssh/id_rsa marcos@77.42.77.229 '
             set -e
             cd /home/marcos/discord-persona
             # The bot writes data/memories.json while it runs; keep that

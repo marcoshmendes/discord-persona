@@ -44,6 +44,7 @@ function buildExtractionPrompt({ people, transcript, maxTraits }) {
     "Nunca guarde:",
     "- saúde, religião, política, orientação sexual, origem étnica, dinheiro ou salário, problemas de família ou de relacionamento;",
     "- busca de emprego, entrevistas e processos seletivos, reprovações, demissão ou desemprego;",
+    "- advertências, punições, banimentos ou brigas sérias de moderação;",
     "- endereço, telefone, e-mail, documentos ou qualquer dado de contato;",
     "- informações sobre gente de fora do server;",
     "- xingamentos ou julgamentos depreciativos. Descreva de forma neutra e bem-humorada: \"vive discutindo com o Steve\", nunca \"é chato\".",
@@ -85,13 +86,9 @@ class PeopleMemoryService {
 
   async listPendingMessages(config, processedUntil) {
     const channelIds = config.channelIds || [];
-    const messages = await this.messageRepository.listMessages();
+    const messages = await this.messageRepository.listMessagesAfter(processedUntil);
 
-    return messages.filter((message) => {
-      const isNew = !processedUntil || message.createdAt > processedUntil;
-      const isWatchedChannel = channelIds.length === 0 || channelIds.includes(message.channelId);
-      return isNew && isWatchedChannel;
-    });
+    return messages.filter((message) => channelIds.length === 0 || channelIds.includes(message.channelId));
   }
 
   // Returns the trait updates for one batch of messages, without saving them.

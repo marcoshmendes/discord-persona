@@ -1,5 +1,7 @@
-const { paths } = require("../config/env");
-const { readJson, writeJson } = require("../storage/files");
+const { getDatabase, runInTransaction } = require("../storage/database");
+
+const MAX_KEYWORDS_PER_PARTICIPANT = 40;
+const MAX_OWNER_NOTES_PER_PARTICIPANT = 10;
 
 const STOPWORDS = new Set([
   "de",
@@ -50,35 +52,101 @@ function looksLikeQuestion(text) {
     || /^(como|qual|quais|por que|porque|vale|compensa|algu[eé]m|tem|d[aá] pra)\b/.test(normalized);
 }
 
-function sortObjectEntriesByValue(object) {
-  return Object.entries(object || {}).sort((a, b) => b[1] - a[1]);
+function topKeywords(keywordCounts) {
+  return Object.fromEntries(
+    Object.entries(keywordCounts || {})
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, MAX_KEYWORDS_PER_PARTICIPANT)
+  );
 }
 
-async function getMemories() {
-  return readJson(paths.memoriesFile, {
+function countWords(content) {
+  return String(content).trim().split(/\s+/).filter(Boolean).length;
+}
+
+function profileFromRow(row) {
+  return {
+    authorId: row.author_id,
+    authorName: row.author_name,
+    displayName: row.display_name || undefined,
+    firstSeenAt: row.first_seen_at,
+    lastSeenAt: row.last_seen_at,
+    messageCount: row.message_count,
+    questionCount: row.question_count,
+    mentionedAgentCount: row.mentioned_agent_count,
+    totalWords: row.total_words,
+    keywordCounts: JSON.parse(row.keyword_counts || "{}"),
+    channels: JSON.parse(row.channels || "{}"),
+    traits: [],
+    traitsUpdatedAt: row.traits_updated_at || undefined,
+    ownerNotes: []
+  };
+}
+
+function ensureParticipant(db, { authorId, authorName, createdAt }) {
+  db.prepare("INSERT OR IGNORE INTO participants (author_id, author_name, first_seen_at, last_seen_at) VALUES (?, ?, ?, ?)")
+    .run(authorId, authorName || authorId, createdAt || null, createdAt || null);
+}
+
+function loadNotes(db) {
+  const memories = {
     server_profile: [],
     persona_notes: {},
-    channel_notes: {},
-    participant_profiles: {}
-  });
+    channel_notes: {}
+  };
+  const rows = db.prepare("SELECT scope, scope_key, text FROM memory_notes ORDER BY position, id").all();
+
+  for (const row of rows) {
+    if (row.scope === "server") {
+      memories.server_profile.push(row.text);
+    } else if (row.scope === "persona") {
+      memories.persona_notes[row.scope_key] ||= [];
+      memories.persona_notes[row.scope_key].push(row.text);
+    } else if (row.scope === "channel") {
+      memories.channel_notes[row.scope_key] ||= [];
+      memories.channel_notes[row.scope_key].push(row.text);
+    }
+  }
+
+  return memories;
 }
 
-async function saveMemories(memories) {
-  await writeJson(paths.memoriesFile, memories);
+function loadProfiles(db) {
+  const profiles = {};
+
+  for (const row of db.prepare("SELECT * FROM participants").all()) {
+    profiles[row.author_id] = profileFromRow(row);
+  }
+
+  const traitRows = db
+    .prepare("SELECT author_id, source, text, created_at FROM participant_traits ORDER BY author_id, source, position, id")
+    .all();
+
+  for (const row of traitRows) {
+    const profile = profiles[row.author_id];
+
+    if (!profile) {
+      continue;
+    }
+
+    if (row.source === "owner") {
+      profile.ownerNotes.push({ text: row.text, createdAt: row.created_at });
+    } else {
+      profile.traits.push(row.text);
+    }
+  }
+
+  return profiles;
 }
 
-function emptyProfile({ authorId, authorName, createdAt }) {
+// Same shape the JSON storage had, so the persona engine and the services
+// read memories the way they always did.
+async function getMemories() {
+  const db = getDatabase();
+
   return {
-    authorId,
-    authorName,
-    firstSeenAt: createdAt,
-    lastSeenAt: createdAt,
-    messageCount: 0,
-    questionCount: 0,
-    mentionedAgentCount: 0,
-    totalWords: 0,
-    keywordCounts: {},
-    channels: {}
+    ...loadNotes(db),
+    participant_profiles: loadProfiles(db)
   };
 }
 
@@ -87,104 +155,245 @@ async function updateParticipantProfile({ authorId, authorName, displayName = nu
     return null;
   }
 
-  const memories = await getMemories();
-  memories.participant_profiles ||= {};
+  return runInTransaction((db) => {
+    ensureParticipant(db, { authorId, authorName, createdAt });
 
-  const profile = memories.participant_profiles[authorId] || emptyProfile({ authorId, authorName, createdAt });
+    const profile = profileFromRow(db.prepare("SELECT * FROM participants WHERE author_id = ?").get(authorId));
 
-  profile.authorName = authorName;
-  if (displayName) {
-    profile.displayName = displayName;
-  }
-  profile.lastSeenAt = createdAt;
-  profile.messageCount += 1;
-  profile.totalWords += String(content).trim().split(/\s+/).filter(Boolean).length;
+    for (const token of tokenize(content)) {
+      profile.keywordCounts[token] = (profile.keywordCounts[token] || 0) + 1;
+    }
 
-  if (looksLikeQuestion(content)) {
-    profile.questionCount += 1;
-  }
+    profile.channels[channelId] ||= { messageCount: 0, lastSeenAt: createdAt };
+    profile.channels[channelId].messageCount += 1;
+    profile.channels[channelId].lastSeenAt = createdAt;
 
-  if (mentionedAgentKeys.length > 0) {
-    profile.mentionedAgentCount += 1;
-  }
+    db.prepare(`
+      UPDATE participants SET
+        author_name = ?,
+        display_name = COALESCE(?, display_name),
+        last_seen_at = ?,
+        message_count = message_count + 1,
+        question_count = question_count + ?,
+        mentioned_agent_count = mentioned_agent_count + ?,
+        total_words = total_words + ?,
+        keyword_counts = ?,
+        channels = ?
+      WHERE author_id = ?
+    `).run(
+      authorName,
+      displayName,
+      createdAt,
+      looksLikeQuestion(content) ? 1 : 0,
+      mentionedAgentKeys.length > 0 ? 1 : 0,
+      countWords(content),
+      JSON.stringify(topKeywords(profile.keywordCounts)),
+      JSON.stringify(profile.channels),
+      authorId
+    );
 
-  profile.channels[channelId] ||= {
-    messageCount: 0,
-    lastSeenAt: createdAt
-  };
-  profile.channels[channelId].messageCount += 1;
-  profile.channels[channelId].lastSeenAt = createdAt;
-
-  for (const token of tokenize(content)) {
-    profile.keywordCounts[token] = (profile.keywordCounts[token] || 0) + 1;
-  }
-
-  profile.keywordCounts = Object.fromEntries(sortObjectEntriesByValue(profile.keywordCounts).slice(0, 40));
-  memories.participant_profiles[authorId] = profile;
-
-  await saveMemories(memories);
-  return profile;
+    return true;
+  });
 }
 
 // Traits are what Steve learned from the conversations; the people memory
 // cycle rewrites the whole list each time it reads new messages about someone.
 async function applyParticipantTraits(updates, updatedAt) {
-  const memories = await getMemories();
-  memories.participant_profiles ||= {};
+  runInTransaction((db) => {
+    const deleteObserved = db.prepare("DELETE FROM participant_traits WHERE author_id = ? AND source = 'observed'");
+    const insertTrait = db.prepare("INSERT INTO participant_traits (author_id, source, text, position, created_at) VALUES (?, 'observed', ?, ?, ?)");
+    const markUpdated = db.prepare("UPDATE participants SET traits_updated_at = ? WHERE author_id = ?");
 
-  for (const update of updates) {
-    const profile = memories.participant_profiles[update.authorId]
-      || emptyProfile({ authorId: update.authorId, authorName: update.authorName, createdAt: updatedAt });
+    for (const update of updates) {
+      ensureParticipant(db, { authorId: update.authorId, authorName: update.authorName, createdAt: updatedAt });
+      deleteObserved.run(update.authorId);
 
-    profile.traits = update.traits;
-    profile.traitsUpdatedAt = updatedAt;
-    memories.participant_profiles[update.authorId] = profile;
-  }
+      update.traits.forEach((trait, index) => {
+        insertTrait.run(update.authorId, trait, index, updatedAt);
+      });
 
-  await saveMemories(memories);
+      markUpdated.run(updatedAt, update.authorId);
+    }
+  });
 }
 
 // Owner notes are facts the server owner told Steve directly (/agent-remember).
 // The trait cycle never removes them.
 async function addOwnerNote({ authorId, authorName, displayName = null, text, createdAt }) {
-  const memories = await getMemories();
-  memories.participant_profiles ||= {};
+  runInTransaction((db) => {
+    ensureParticipant(db, { authorId, authorName, createdAt });
 
-  const profile = memories.participant_profiles[authorId] || emptyProfile({ authorId, authorName, createdAt });
+    if (displayName) {
+      db.prepare("UPDATE participants SET display_name = ? WHERE author_id = ?").run(displayName, authorId);
+    }
 
-  if (displayName) {
-    profile.displayName = displayName;
-  }
+    const nextPosition = db
+      .prepare("SELECT COALESCE(MAX(position), -1) + 1 AS next FROM participant_traits WHERE author_id = ? AND source = 'owner'")
+      .get(authorId).next;
 
-  profile.ownerNotes = [...(profile.ownerNotes || []), { text, createdAt }].slice(-10);
-  memories.participant_profiles[authorId] = profile;
+    db.prepare("INSERT INTO participant_traits (author_id, source, text, position, created_at) VALUES (?, 'owner', ?, ?, ?)")
+      .run(authorId, text, nextPosition, createdAt);
 
-  await saveMemories(memories);
-  return profile;
+    db.prepare(`
+      DELETE FROM participant_traits
+      WHERE author_id = ? AND source = 'owner' AND id NOT IN (
+        SELECT id FROM participant_traits WHERE author_id = ? AND source = 'owner' ORDER BY position DESC LIMIT ?
+      )
+    `).run(authorId, authorId, MAX_OWNER_NOTES_PER_PARTICIPANT);
+  });
+
+  return true;
 }
 
 async function forgetParticipant(authorId) {
-  const memories = await getMemories();
-  const profile = memories.participant_profiles?.[authorId];
+  return runInTransaction((db) => {
+    const exists = db.prepare("SELECT 1 FROM participants WHERE author_id = ?").get(authorId);
 
-  if (!profile) {
-    return false;
+    if (!exists) {
+      return false;
+    }
+
+    db.prepare("DELETE FROM participant_traits WHERE author_id = ?").run(authorId);
+    db.prepare("UPDATE participants SET keyword_counts = '{}', traits_updated_at = NULL WHERE author_id = ?").run(authorId);
+    return true;
+  });
+}
+
+// Recomputes every participant's counters from the stored messages. Used
+// after importing the Discord history, when the old counters (which started
+// in July 2026) no longer match what is stored. Traits and names are kept.
+function rebuildParticipantStats(messages, displayNames = {}) {
+  const statsByAuthor = new Map();
+
+  for (const message of messages) {
+    if (message.sourceType !== "human" || !message.authorId || !message.content) {
+      continue;
+    }
+
+    const stats = statsByAuthor.get(message.authorId) || {
+      authorName: message.authorName,
+      firstSeenAt: message.createdAt,
+      lastSeenAt: message.createdAt,
+      messageCount: 0,
+      questionCount: 0,
+      mentionedAgentCount: 0,
+      totalWords: 0,
+      keywordCounts: {},
+      channels: {}
+    };
+
+    stats.authorName = message.authorName || stats.authorName;
+    stats.lastSeenAt = message.createdAt;
+    stats.messageCount += 1;
+    stats.questionCount += looksLikeQuestion(message.content) ? 1 : 0;
+    stats.mentionedAgentCount += message.mentionedAgentKeys?.length > 0 ? 1 : 0;
+    stats.totalWords += countWords(message.content);
+
+    for (const token of tokenize(message.content)) {
+      stats.keywordCounts[token] = (stats.keywordCounts[token] || 0) + 1;
+    }
+
+    stats.channels[message.channelId] ||= { messageCount: 0, lastSeenAt: message.createdAt };
+    stats.channels[message.channelId].messageCount += 1;
+    stats.channels[message.channelId].lastSeenAt = message.createdAt;
+
+    statsByAuthor.set(message.authorId, stats);
   }
 
-  delete profile.traits;
-  delete profile.traitsUpdatedAt;
-  delete profile.ownerNotes;
-  profile.keywordCounts = {};
+  return runInTransaction((db) => {
+    const updateStats = db.prepare(`
+      UPDATE participants SET
+        author_name = ?,
+        display_name = COALESCE(display_name, ?),
+        first_seen_at = ?,
+        last_seen_at = ?,
+        message_count = ?,
+        question_count = ?,
+        mentioned_agent_count = ?,
+        total_words = ?,
+        keyword_counts = ?,
+        channels = ?
+      WHERE author_id = ?
+    `);
 
-  await saveMemories(memories);
-  return true;
+    for (const [authorId, stats] of statsByAuthor) {
+      ensureParticipant(db, { authorId, authorName: stats.authorName, createdAt: stats.firstSeenAt });
+      updateStats.run(
+        stats.authorName || authorId,
+        displayNames[authorId] || null,
+        stats.firstSeenAt,
+        stats.lastSeenAt,
+        stats.messageCount,
+        stats.questionCount,
+        stats.mentionedAgentCount,
+        stats.totalWords,
+        JSON.stringify(topKeywords(stats.keywordCounts)),
+        JSON.stringify(stats.channels),
+        authorId
+      );
+    }
+
+    return statsByAuthor.size;
+  });
+}
+
+// One-time import of the old data/memories.json.
+function importLegacyMemories(memories) {
+  return runInTransaction((db) => {
+    const insertNote = db.prepare("INSERT INTO memory_notes (scope, scope_key, text, position) VALUES (?, ?, ?, ?)");
+    const insertTrait = db.prepare("INSERT INTO participant_traits (author_id, source, text, position, created_at) VALUES (?, ?, ?, ?, ?)");
+    const insertParticipant = db.prepare(`
+      INSERT OR REPLACE INTO participants (
+        author_id, author_name, display_name, first_seen_at, last_seen_at, message_count, question_count,
+        mentioned_agent_count, total_words, keyword_counts, channels, traits_updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+
+    (memories.server_profile || []).forEach((text, index) => insertNote.run("server", "", text, index));
+
+    for (const [scope, groups] of [["persona", memories.persona_notes], ["channel", memories.channel_notes]]) {
+      for (const [scopeKey, notes] of Object.entries(groups || {})) {
+        (notes || []).forEach((text, index) => insertNote.run(scope, scopeKey, text, index));
+      }
+    }
+
+    const profiles = Object.values(memories.participant_profiles || {});
+
+    for (const profile of profiles) {
+      insertParticipant.run(
+        profile.authorId,
+        profile.authorName || profile.authorId,
+        profile.displayName || null,
+        profile.firstSeenAt || null,
+        profile.lastSeenAt || null,
+        profile.messageCount || 0,
+        profile.questionCount || 0,
+        profile.mentionedAgentCount || 0,
+        profile.totalWords || 0,
+        JSON.stringify(profile.keywordCounts || {}),
+        JSON.stringify(profile.channels || {}),
+        profile.traitsUpdatedAt || null
+      );
+
+      (profile.traits || []).forEach((text, index) => {
+        insertTrait.run(profile.authorId, "observed", text, index, profile.traitsUpdatedAt || profile.lastSeenAt || new Date().toISOString());
+      });
+
+      (profile.ownerNotes || []).forEach((note, index) => {
+        insertTrait.run(profile.authorId, "owner", note.text, index, note.createdAt || new Date().toISOString());
+      });
+    }
+
+    return profiles.length;
+  });
 }
 
 module.exports = {
   getMemories,
-  saveMemories,
   updateParticipantProfile,
   applyParticipantTraits,
   addOwnerNote,
-  forgetParticipant
+  forgetParticipant,
+  rebuildParticipantStats,
+  importLegacyMemories
 };

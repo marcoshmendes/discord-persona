@@ -1,4 +1,4 @@
-const { SlashCommandBuilder } = require("discord.js");
+const { PermissionFlagsBits, SlashCommandBuilder } = require("discord.js");
 
 const commandBuilders = [
   new SlashCommandBuilder().setName("agent-status").setDescription("Mostra status do bot e personas"),
@@ -26,6 +26,12 @@ const commandBuilders = [
   new SlashCommandBuilder()
     .setName("agent-news")
     .setDescription("Publica agora o resumo de notícias de IA no canal atual"),
+  // Hidden from members without Administrator; the handler also requires
+  // the owner and runtime.ownerChannelId.
+  new SlashCommandBuilder()
+    .setName("people")
+    .setDescription("Resumo do que o Steve sabe de cada participante")
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
   new SlashCommandBuilder()
     .setName("agent-profile")
     .setDescription("Mostra o que o Steve sabe de uma pessoa")

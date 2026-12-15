@@ -23,6 +23,9 @@ const { WeeklyPollService } = require("./services/weeklyPollService");
 const { IntroductionService } = require("./services/introductionService");
 const { AiNewsService } = require("./services/aiNewsService");
 const { PeopleMemoryService } = require("./services/peopleMemoryService");
+const { PeopleReportService } = require("./services/peopleReportService");
+const { HistoryImportService } = require("./services/historyImportService");
+const { importLegacyFilesOnce } = require("./storage/legacyImport");
 const { createDiscordClient } = require("./discord/client");
 
 const PEOPLE_MEMORY_FIRST_RUN_DELAY_MINUTES = 1;
@@ -77,10 +80,13 @@ async function startWeeklyPollLoop(client, weeklyPollService) {
   }
 }
 
-// First run soon after boot (catches up on everything not read yet), then
-// every peopleMemory.checkIntervalMinutes.
-async function startPeopleMemoryLoop(peopleMemoryService) {
+// Waits for the one-time Discord history import, runs soon after boot
+// (catches up on everything not read yet), then every
+// peopleMemory.checkIntervalMinutes.
+async function startPeopleMemoryLoop(peopleMemoryService, historyImported) {
   let delayMinutes = PEOPLE_MEMORY_FIRST_RUN_DELAY_MINUTES;
+
+  await historyImported;
 
   while (true) {
     await sleep(minutesToMs(delayMinutes));
@@ -138,6 +144,8 @@ async function main() {
   if (!openRouter.apiKey) {
     logger.warn("OPENROUTER_API_KEY missing. Bot will use local fallback messages.");
   }
+
+  await importLegacyFilesOnce(logger);
 
   const messageIngestionService = new MessageIngestionService({
     messageRepository,
@@ -240,6 +248,21 @@ async function main() {
     }
   });
 
+  const peopleReportService = new PeopleReportService({
+    memoryRepository,
+    logger,
+    models: {
+      generation: openRouter.generationModel
+    }
+  });
+
+  const historyImportService = new HistoryImportService({
+    messageRepository,
+    memoryRepository,
+    stateRepository,
+    logger
+  });
+
   const deps = {
     logger,
     client: null,
@@ -257,6 +280,7 @@ async function main() {
     weeklyPollService,
     introductionService,
     aiNewsService,
+    peopleReportService,
     messageIngestionService
   };
 
@@ -269,12 +293,23 @@ async function main() {
 
   deps.client = client;
 
+  const clientReady = new Promise((resolve) => client.once("clientReady", resolve));
+
   await client.login(discord.token);
+
+  const historyImported = clientReady
+    .then(() => historyImportService.importOnce(client, discord.guildId))
+    .catch((error) => {
+      logger.error("Discord history import failed", {
+        error: error.message
+      });
+    });
+
   await Promise.all([
     startSpontaneousLoop(client, spontaneousAgentService),
     startWeeklyPollLoop(client, weeklyPollService),
     startAiNewsLoop(client, aiNewsService),
-    startPeopleMemoryLoop(peopleMemoryService)
+    startPeopleMemoryLoop(peopleMemoryService, historyImported)
   ]);
 }
 

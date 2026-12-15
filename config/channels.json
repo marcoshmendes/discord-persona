@@ -1,10 +1,10 @@
 {
   "channels": [
     {
-      "channelId": "1502011965084799027",
-      "label": "test-bot",
-      "allowObservation": false,
-      "allowMentions": false,
+      "channelId": "1582481349808357568",
+      "label": "bot-test",
+      "allowObservation": true,
+      "allowMentions": true,
       "allowSpontaneous": false,
       "allowReactions": false,
       "allowAiNews": false,

@@ -1,9 +1,10 @@
-const { paths } = require("../config/env");
-const { readJson, writeJson } = require("../storage/files");
+const { getValue, setValue } = require("../storage/database");
 const { dateKey, isoNow, weekKey } = require("../utils/time");
 
-async function getState() {
-  return readJson(paths.stateFile, {
+const STATE_KEY = "state";
+
+function defaultState() {
+  return {
     channels: {},
     agents: {},
     global: {
@@ -14,11 +15,21 @@ async function getState() {
       aiNewsPostsByDate: {},
       postedAiNewsUrls: []
     }
-  });
+  };
+}
+
+// The operational state (cooldowns, daily counters, posted news) is one
+// small JSON document in the kv table.
+async function getState() {
+  const state = getValue(STATE_KEY) || defaultState();
+  state.channels ||= {};
+  state.agents ||= {};
+  state.global ||= defaultState().global;
+  return state;
 }
 
 async function saveState(state) {
-  await writeJson(paths.stateFile, state);
+  setValue(STATE_KEY, state);
 }
 
 async function updateState(mutator) {

@@ -1,10 +1,10 @@
 const { createChatCompletionWithFallback, hasLlmConfig } = require("../llm/openRouterClient");
 const { sanitizeAgentText, truncateAgentText } = require("../utils/textSanitizer");
+const { packBlocksIntoMessages } = require("../utils/discordMessages");
 
 const USER_AGENT = "Mozilla/5.0 (compatible; SteveBot/1.0; +https://example.com)";
 const FETCH_TIMEOUT_MS = 15000;
 const ARTICLE_TEXT_LIMIT = 4000;
-const DISCORD_MESSAGE_LIMIT = 1900;
 const DIGEST_TITLE = "Steve Letter";
 const AI_KEYWORDS = [
   "ai",
@@ -454,29 +454,6 @@ function buildDigestBlocks(items) {
   const linkLines = items.map((item) => `- ${item.shortLabel}: <${item.url}>`);
 
   return [subject, ...storyBlocks, `**Links**\n${linkLines.join("\n")}`];
-}
-
-// Discord caps a message at 2000 characters: split between blocks, never inside one.
-function packBlocksIntoMessages(blocks, limit = DISCORD_MESSAGE_LIMIT) {
-  const messages = [];
-  let current = "";
-
-  for (const block of blocks) {
-    const joined = current ? `${current}\n\n${block}` : block;
-
-    if (joined.length > limit && current) {
-      messages.push(current);
-      current = block;
-    } else {
-      current = joined;
-    }
-  }
-
-  if (current) {
-    messages.push(current);
-  }
-
-  return messages;
 }
 
 function fallbackDigestItems(candidates) {

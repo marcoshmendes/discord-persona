@@ -1,6 +1,7 @@
 {
   "locale": "pt-BR",
   "timezone": "America/Recife",
+  "ownerChannelId": "1582481349808357568",
   "decisionProvider": "llm",
   "messageHistoryLimit": 30,
   "summaryHistoryLimit": 50,

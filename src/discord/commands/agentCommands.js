@@ -97,6 +97,32 @@ async function handleAgentCommand(interaction, deps) {
 
   const commandName = interaction.commandName;
 
+  if (commandName === "people") {
+    if (interaction.channelId !== runtimeConfig.ownerChannelId) {
+      await interaction.reply({
+        content: "Esse comando só funciona no canal privado do dono.",
+        ephemeral: true
+      });
+      return;
+    }
+
+    await interaction.deferReply();
+
+    const reportMessages = await deps.peopleReportService.buildReport();
+    await interaction.editReply({
+      content: reportMessages[0],
+      allowedMentions: { parse: [] }
+    });
+
+    for (const content of reportMessages.slice(1)) {
+      await interaction.followUp({
+        content,
+        allowedMentions: { parse: [] }
+      });
+    }
+    return;
+  }
+
   if (commandName === "agent-status") {
     const personas = await deps.personaRepository.listPersonas();
     const state = await deps.stateRepository.getState();

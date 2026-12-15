@@ -10,7 +10,7 @@
     "check": "node --check src/app.js"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.13"
   },
   "dependencies": {
     "discord.js": "^14.19.3",
